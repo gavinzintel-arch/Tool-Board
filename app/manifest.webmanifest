@@ -1,0 +1,16 @@
+{
+  "name": "Tool board maker",
+  "short_name": "Tool Boards",
+  "description": "Photograph tools on a light panel or paper, keep true-size outlines, and lay them out into a 3D-printable shadow board.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0b0b",
+  "theme_color": "#b8f5d0",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

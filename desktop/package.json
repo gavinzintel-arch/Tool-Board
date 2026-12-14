@@ -1,0 +1,63 @@
+{
+  "name": "tool-board-maker",
+  "productName": "Tool Board Maker",
+  "version": "1.0.0",
+  "description": "Design 3D-printable tool shadow boards from photos of your tools.",
+  "main": "main.js",
+  "author": "gavinzintel-arch",
+  "private": true,
+  "scripts": {
+    "copy-web": "node scripts/copy-web.js",
+    "start": "npm run copy-web && electron .",
+    "dist": "npm run copy-web && electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "io.github.gavinzintel-arch.toolboardmaker",
+    "productName": "Tool Board Maker",
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**/*",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Tool-Board-Maker-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Tool-Board-Maker-${version}-portable.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gavinzintel-arch/Tool-Board.git"
+  },
+  "license": "UNLICENSED"
+}

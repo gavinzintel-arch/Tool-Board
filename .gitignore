@@ -1,2 +1,5 @@
 __pycache__/
 .DS_Store
+desktop/node_modules/
+desktop/web/
+desktop/dist/
