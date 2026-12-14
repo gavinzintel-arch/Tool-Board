@@ -52,8 +52,8 @@ To try it locally, serve the folder over HTTP (an installable app can't run from
 
 Download it from the repository's [Releases page](https://github.com/gavinzintel-arch/Tool-Board/releases/latest). There are two files:
 
-- **Tool-Board-Maker-Setup-<version>.exe** installs the app with a Start menu shortcut. You can pick the install folder.
-- **Tool-Board-Maker-<version>-portable.exe** runs straight away without installing, for example from a USB stick.
+- **Tool-Board-Maker-<version>-portable.exe** (recommended) is a single file that runs without installing. It keeps your library, settings and the app's own cache in a `Tool Board Maker Data` folder next to the `.exe`, and installs nothing (while it runs, it unpacks itself into the Windows temp folder), so you can carry the `.exe` and its library on a USB stick or in a synced folder and use it on any Windows PC. Put the `.exe` in a folder you can write to (not straight into `Program Files`).
+- **Tool-Board-Maker-Setup-<version>.exe** installs the app with a Start menu shortcut, and keeps the library in `Documents\Tool Board Maker`. You can pick the install folder.
 
 The `.exe` files aren't code-signed, so Windows SmartScreen may show "Windows protected your PC" the first time. Choose **More info**, then **Run anyway**.
 
@@ -61,7 +61,11 @@ The desktop app works offline. Exports (STL, SVG, DXF and the library backup) op
 
 ### Where your data is stored
 
-- **Windows desktop app:** in a folder on your PC, `Documents\Tool Board Maker` by default. The Library tab shows the folder with **Open folder** and **Change folder…** buttons. The folder holds:
+- **Windows desktop app:** in a library folder. The Library tab shows it with **Open folder** and **Change folder…** buttons.
+  - **Portable `.exe`:** `Tool Board Maker Data\Library` next to the `.exe`. Its settings file (`config.json`) and the app's own cache sit in `Tool Board Maker Data` too. If you pick another folder on the same drive as the `.exe`, it is remembered relative to the `.exe`, so it still works when the USB stick gets a different drive letter.
+  - **Installed version:** `Documents\Tool Board Maker`.
+
+  The library folder holds:
 
   | Path | Contents |
   | --- | --- |

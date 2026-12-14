@@ -51,10 +51,10 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}
           name: Tool Board Maker ${{ steps.ver.outputs.version }} for Windows
           body: |
-            Windows desktop version of the tool board maker. Your shape library, boards, settings and tool photos are saved as files in a folder on your PC (Documents\Tool Board Maker by default).
+            Windows desktop version of the tool board maker. Your shape library, boards, settings and tool photos are saved as plain files in a folder.
 
-            - **Tool-Board-Maker-Setup-${{ steps.ver.outputs.version }}.exe**: installer with a Start menu shortcut.
-            - **Tool-Board-Maker-${{ steps.ver.outputs.version }}-portable.exe**: runs without installing.
+            - **Tool-Board-Maker-${{ steps.ver.outputs.version }}-portable.exe** (recommended): one file, no install. Keeps everything in a `Tool Board Maker Data` folder next to the .exe, so it runs from a USB stick.
+            - **Tool-Board-Maker-Setup-${{ steps.ver.outputs.version }}.exe**: installer with a Start menu shortcut. Keeps the library in Documents\Tool Board Maker.
 
             The app isn't code-signed, so Windows SmartScreen may warn the first time. Choose **More info**, then **Run anyway**.
           files: desktop/dist/*.exe

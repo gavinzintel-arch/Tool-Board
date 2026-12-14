@@ -328,7 +328,7 @@ const S={mode:'local',db:null,uid:null,shapes:[],boards:[],prefs:{}};
 const LS={get(k,d){try{const v=localStorage.getItem('tbm.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('tbm.'+k,JSON.stringify(v))}catch(e){}}};
 function setStore(txt){$('#store').textContent=txt}
 const DESK=window.tbmDesktop||null; // set by the Windows desktop app (desktop/preload.js)
-function useDisk(d){S.mode='disk';S.folder=d.folder;S.shapes=d.shapes||[];S.boards=d.boards||[];S.prefs=d.prefs||{};$('#diskbar').hidden=false;$('#diskpath').textContent=d.folder;setStore('Storage: folder on this PC')}
+function useDisk(d){S.mode='disk';S.folder=d.folder;S.shapes=d.shapes||[];S.boards=d.boards||[];S.prefs=d.prefs||{};$('#diskbar').hidden=false;$('#diskpath').textContent=d.folder;setStore(d.portable?'Storage: portable folder beside the app':'Storage: folder on this PC')}
 async function initStore(){
  if(DESK){
   try{

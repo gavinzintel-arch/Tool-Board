@@ -10,7 +10,31 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'tbmlib', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
-const CONFIG = () => path.join(app.getPath('userData'), 'config.json');
+// Portable mode: the portable .exe (electron-builder sets PORTABLE_EXECUTABLE_DIR) keeps everything
+// next to itself, so it can run from a USB stick without writing to the PC. Setting
+// TBM_PORTABLE_DIR does the same for testing or for the unpacked app.
+const PORTABLE_DIR = process.env.PORTABLE_EXECUTABLE_DIR || process.env.TBM_PORTABLE_DIR || null;
+if (PORTABLE_DIR) {
+  // Electron's own data (window state, caches, browser storage) goes beside the exe too.
+  app.setPath('userData', path.join(PORTABLE_DIR, 'Tool Board Maker Data', 'app'));
+}
+const defaultFolder = () => PORTABLE_DIR
+  ? path.join(PORTABLE_DIR, 'Tool Board Maker Data', 'Library')
+  : path.join(app.getPath('documents'), 'Tool Board Maker');
+const CONFIG = () => PORTABLE_DIR
+  ? path.join(PORTABLE_DIR, 'Tool Board Maker Data', 'config.json')
+  : path.join(app.getPath('userData'), 'config.json');
+// In portable mode a folder beside the exe is saved as a relative path, so it still works
+// when the USB stick gets a different drive letter.
+function storeFolder(f) {
+  if (!PORTABLE_DIR) return f;
+  const rel = path.relative(PORTABLE_DIR, f);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? { rel } : f;
+}
+function loadFolder(v) {
+  if (v && typeof v === 'object' && v.rel != null) return PORTABLE_DIR ? path.join(PORTABLE_DIR, v.rel) : null;
+  return typeof v === 'string' ? v : null;
+}
 const SUBDIRS = ['shapes', 'boards', 'images', 'exports'];
 let folder = null;
 let win = null;
@@ -52,7 +76,7 @@ async function load(dir) {
   const boards = (await readJsonDir(path.join(dir, 'boards'))).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   let prefs = {};
   try { prefs = JSON.parse(await fs.readFile(path.join(dir, 'prefs.json'), 'utf8')); } catch {}
-  return { folder: dir, shapes, boards, prefs };
+  return { folder: dir, shapes, boards, prefs, portable: !!PORTABLE_DIR };
 }
 async function isEmptyLibrary(dir) {
   for (const d of ['shapes', 'boards']) {
@@ -71,11 +95,11 @@ function inside(rel) {
 // ---------- IPC ----------
 ipcMain.handle('lib:load', async () => {
   const cfg = await readConfig();
-  folder = cfg.folder || path.join(app.getPath('documents'), 'Tool Board Maker');
+  folder = loadFolder(cfg.folder) || defaultFolder();
   try { return await load(folder); }
   catch (e) {
     // the saved folder is gone (e.g. an unplugged drive): fall back to the default
-    folder = path.join(app.getPath('documents'), 'Tool Board Maker');
+    folder = defaultFolder();
     return await load(folder);
   }
 });
@@ -126,12 +150,12 @@ ipcMain.handle('lib:chooseFolder', async () => {
     try { await fs.copyFile(path.join(folder, 'prefs.json'), path.join(next, 'prefs.json')); } catch {}
   }
   folder = next;
-  await writeConfig({ folder });
+  await writeConfig({ folder: storeFolder(folder) });
   return await load(folder);
 });
 ipcMain.handle('file:save', async (_e, name, data) => {
   const cfg = await readConfig();
-  const dir = cfg.exportDir || path.join(folder, 'exports');
+  const dir = loadFolder(cfg.exportDir) || path.join(folder, 'exports');
   const ext = path.extname(name).slice(1);
   const r = await dialog.showSaveDialog(win, {
     defaultPath: path.join(dir, name),
@@ -139,7 +163,7 @@ ipcMain.handle('file:save', async (_e, name, data) => {
   });
   if (r.canceled || !r.filePath) return null;
   await fs.writeFile(r.filePath, typeof data === 'string' ? data : Buffer.from(data));
-  await writeConfig({ exportDir: path.dirname(r.filePath) });
+  await writeConfig({ exportDir: storeFolder(path.dirname(r.filePath)) });
   return r.filePath;
 });
 
