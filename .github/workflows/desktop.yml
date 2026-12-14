@@ -1,0 +1,61 @@
+name: Windows desktop app
+
+# Builds the Windows installer and portable .exe.
+# Every run uploads them as a workflow artifact. A push to main also publishes them
+# as a GitHub release named after the version in desktop/package.json.
+on:
+  push:
+    branches: [main]
+    paths: ['src.html', 'build.py', 'sw.template.js', 'app/**', 'vendor/**', 'desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['src.html', 'build.py', 'sw.template.js', 'app/**', 'vendor/**', 'desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Build the web app
+        run: python build.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build the .exe files
+        working-directory: desktop
+        run: npm run dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tool-board-maker-windows
+          path: desktop/dist/*.exe
+          if-no-files-found: error
+      - name: Read version
+        id: ver
+        shell: bash
+        run: echo "version=$(node -p "require('./desktop/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Tool Board Maker ${{ steps.ver.outputs.version }} for Windows
+          body: |
+            Windows desktop version of the tool board maker. Your shape library, boards, settings and tool photos are saved as plain files in a folder.
+
+            - **Tool-Board-Maker-${{ steps.ver.outputs.version }}-portable.exe** (recommended): one file, no install. Keeps everything in a `Tool Board Maker Data` folder next to the .exe, so it runs from a USB stick.
+            - **Tool-Board-Maker-Setup-${{ steps.ver.outputs.version }}.exe**: installer with a Start menu shortcut. Keeps the library in Documents\Tool Board Maker.
+
+            The app isn't code-signed, so Windows SmartScreen may warn the first time. Choose **More info**, then **Run anyway**.
+          files: desktop/dist/*.exe
+          overwrite_files: true

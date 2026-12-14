@@ -1,40 +1,118 @@
 # Tool board maker
 
-A single-page browser app for designing 3D-printable tool boards (shadow boards) for work stations.
+An app for designing 3D-printable tool boards (shadow boards) for work stations. It runs as a Windows program, as an app you install on a phone, tablet or computer, or in a web browser.
 
 You photograph a tool lying on a light panel or a sheet of paper. The app straightens the photo, traces the tool's outline at true size, and saves it to a shape library. You then lay saved shapes out on a board, add finger holes and labels, and export an STL to print. Boards bigger than your printer bed are split into pieces that lock together with dovetail joints.
 
-Everything runs in the browser. There is no server and no install.
+It comes in three versions, all built from the same source:
 
-## Contents
+| Version | Best for | Where your data is kept |
+| --- | --- | --- |
+| **Windows desktop app** (portable `.exe`) | A PC at the bench, or carried on a USB stick, with the library kept as real files you can see and back up | A folder next to the `.exe`: one file per shape and board, plus a photo of every tool |
+| **Installable app** | Phones and tablets, so you can take photos where the tools are; also installs on a desktop | Storage on that device |
+| **Browser** (`index.html`) | Trying it without installing anything, or the Claude artifact | Browser storage (or your Claude account in the artifact) |
+
+There is no server. All three work without an account.
+
+## Download and run
+
+### Windows desktop app (portable .exe)
+
+1. Open the [latest release](https://github.com/gavinzintel-arch/Tool-Board/releases/latest) and, under **Assets**, download **Tool-Board-Maker-<version>-portable.exe**.
+2. Put the `.exe` in its own folder that you can write to, such as `Documents\Tool Board Maker`, the Desktop or a USB stick (not straight into `Program Files`).
+3. Double-click it. It's a single file and doesn't install anything.
+4. The `.exe` isn't code-signed, so the first time Windows SmartScreen may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+
+Your shapes, tool photos, boards and settings are saved in a `Tool Board Maker Data` folder that appears next to the `.exe`. To move to another PC, or to back up, copy the `.exe` and that folder together. While it runs, it unpacks itself into the Windows temp folder.
+
+If you'd rather install it with a Start menu shortcut, download **Tool-Board-Maker-Setup-<version>.exe** from the same release instead. The installed version keeps its library in `Documents\Tool Board Maker`.
+
+The desktop app works offline. Exports (STL, SVG, DXF and the library backup) open a normal **Save as** window, starting in the library's `exports` folder. **Copy DXF** becomes **Save DXF** and writes a `.dxf` file.
+
+### Installable app (phone, tablet or computer)
+
+1. Open <https://gavinzintel-arch.github.io/Tool-Board/> in your browser.
+2. Install it:
+   - **Android (Chrome):** menu ⋮ → **Install app** (or **Add to Home screen**).
+   - **iPhone and iPad (Safari):** Share → **Add to Home Screen**.
+   - **Windows, Mac or Linux (Chrome or Edge):** the install icon at the right end of the address bar.
+3. Open it from your home screen or app list.
+
+It opens in its own window with no browser bars and works offline, including the 3D preview. On a phone, **Choose the photo** on the Capture tab offers the camera, so you can photograph the tools on the light panel and trace them on the spot. Updates arrive the next time you open it with a connection.
+
+To try it locally, serve the folder over HTTP (an installable app can't run from a `file://` address), for example `python3 -m http.server` in the repository root and then open <http://localhost:8000/app/>.
+
+### Browser version
+
+Download `index.html` from this repository (or open the live version as a Claude artifact: <https://claude.ai/artifact/2NC3Eeut3FbrFhGmNrBGqa>) and open it in a desktop browser (Chrome, Edge, Firefox or Safari). It needs an internet connection, because it loads three.js (for the 3D preview) and the Inter and Space Grotesk fonts from public CDNs.
+
+## Where your data is stored
+
+- **Windows desktop app:** in a library folder. The Library tab shows it with **Open folder** and **Change folder…** buttons.
+  - **Portable `.exe`:** `Tool Board Maker Data\Library` next to the `.exe`. Its settings file (`config.json`) and the app's own cache sit in `Tool Board Maker Data` too. If you pick another folder on the same drive as the `.exe`, it is remembered relative to the `.exe`, so it still works when the USB stick gets a different drive letter.
+  - **Installed version:** `Documents\Tool Board Maker`.
+
+  The library folder holds:
+
+  | Path | Contents |
+  | --- | --- |
+  | `shapes\<id>.json` | One file per saved shape: the traced outline in mm, name, clearance, depth and the background it was captured on. |
+  | `images\<name>_<id>.jpg` | A colour photo of each tool, cropped from the straightened picture when the shape was saved. It is shown on the shape's Library card and deleted with the shape. |
+  | `boards\<id>.json` | One file per board layout. |
+  | `prefs.json` | Settings: background presets, calibration, defaults, print bed. |
+  | `exports\` | Default place for exported STL, SVG and DXF files. |
+
+  To back up, copy the whole folder. To move the library (for example to OneDrive, Dropbox or a network drive so two PCs share it), choose **Change folder…**: an empty folder gets a copy of the current library, and a folder that already has a library is opened as it is. Don't run the app on two PCs against the same folder at the same moment.
+- **As a Claude artifact:** shapes, boards and settings are saved to your Claude account, so they follow you between devices. Anything saved in the browser before account storage loaded is copied across automatically.
+- **Browser version and installable app:** they are saved in the browser's `localStorage` (keys starting with `tbm.`) on that device. Clearing site data, or uninstalling the app, removes them, so use **Back up library (.json)** on the Library tab to keep a copy, and **Restore** to load it back. A backup made here restores into the desktop app too, and the other way round. Tool photos are kept only by the desktop app.
+
+## Files in this repository
 
 | File | What it is |
 | --- | --- |
 | `src.html` | The app source: HTML, CSS and JavaScript in one file. Edit this one. |
-| `index.html` | The built app, ready to open in a browser. Generated by `build.py`; don't edit it by hand. |
-| `build.py` | Inlines the vendored earcut library into `src.html` to produce `index.html`. |
+| `index.html` | The built browser version. Generated by `build.py`; don't edit it by hand. |
+| `app/` | The installable app (PWA): `index.html`, `three.min.js` and `sw.js` are generated by `build.py`; `manifest.webmanifest` and `icons/` are edited by hand. |
+| `desktop/` | The Windows desktop app (Electron): `main.js` keeps the library in a folder, `preload.js` connects it to the page, `package.json` holds the build settings. |
+| `build.py` | Builds `index.html` and `app/` from `src.html`. |
+| `sw.template.js` | The offline cache (service worker) for the installable app. `build.py` stamps a version into it and writes `app/sw.js`. |
+| `.github/workflows/` | `pages.yml` publishes `app/` to GitHub Pages; `desktop.yml` builds the Windows `.exe` files and publishes them as a release. |
 | `vendor/earcut/` | [earcut](https://github.com/mapbox/earcut) 2.2.4 by Mapbox (ISC license), used to triangulate polygons for the STL. |
-
-## Running it
-
-Open `index.html` in a desktop browser (Chrome, Edge, Firefox or Safari). It needs an internet connection the first time, because it loads three.js (for the 3D preview) and the Inter and Space Grotesk fonts from public CDNs.
-
-The live version also runs as a Claude artifact: <https://claude.ai/artifact/2NC3Eeut3FbrFhGmNrBGqa>.
-
-### Where your data is stored
-
-- **As a Claude artifact:** shapes, boards and settings are saved to your Claude account, so they follow you between devices. Anything saved in the browser before account storage loaded is copied across automatically.
-- **Opened as a plain file or web page:** they are saved in the browser's `localStorage` (keys starting with `tbm.`). Clearing site data removes them, so use **Back up library (.json)** on the Library tab to keep a copy, and **Restore** to load it back.
+| `vendor/three/` | [three.js](https://threejs.org) r128 (MIT license), bundled into the installable and desktop apps so the 3D preview works offline. |
 
 ## Building
 
-`index.html` is `src.html` with the earcut library pasted in place of the `/*EARCUT*/` placeholder.
+### Browser version and installable app
 
 ```sh
 python3 build.py
 ```
 
-Python 3.6 or newer, no extra packages. Run it after every change to `src.html` and commit both files.
+Python 3.6 or newer, no extra packages. It pastes the earcut library into `src.html` in place of the `/*EARCUT*/` placeholder and writes:
+
+- `index.html`, the browser version;
+- `app/index.html`, the same page with the app manifest and offline cache added and three.js loaded from `app/three.min.js` instead of the CDN;
+- `app/three.min.js` and `app/sw.js`. The cache name in `sw.js` changes whenever the page changes, so installed copies pick up the update.
+
+Run it after every change to `src.html` and commit `index.html` and `app/` with it. Pushing to `main` republishes the installable app through the **Installable web app** workflow.
+
+### Windows desktop app
+
+The desktop app is [Electron](https://www.electronjs.org) wrapped around `app/index.html`. When it runs inside the desktop app, the page finds `window.tbmDesktop` (set up by `desktop/preload.js`) and switches its storage from the browser to the library folder.
+
+GitHub builds it for you: the **Windows desktop app** workflow runs on every pull request and push that touches the app, and the `.exe` files can be downloaded from the run's **Artifacts**. A push to `main` also publishes them as a release tagged with the `version` in `desktop/package.json`; raise that number for each new release.
+
+To build or run it yourself (Node.js 20 or newer):
+
+```sh
+python3 build.py
+cd desktop
+npm ci
+npm start          # run it in a window
+npm run dist       # make the installer and portable .exe in desktop/dist/
+```
+
+`npm run dist` works on Windows, and also on Linux and macOS without Wine.
 
 ## How to use it
 
@@ -92,6 +170,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 - **Shadow rejection on paper:** separates the dark tool from the lighter gray shadow around it.
 - **Scale calibration:** correct the scale from one tool's known length, saved per background.
 - **Shape library:** exact traced outlines at real size, with per-shape clearance and pocket depth, **Fix size** rescaling, and JSON backup and restore.
+- **Three versions:** browser, installable offline app for phones and desktops, and a Windows `.exe` that keeps the library, boards and tool photos as files in a folder.
 - **Board layout:** drag, 1° rotation, flip, duplicate, auto-arrange and shrink to fit.
 - **Per-tool pocket depth**, capped to leave at least 1 mm of floor.
 - **Finger holes and slots**, optionally attached to a tool.
@@ -120,10 +199,12 @@ In the board view, the shaded area is the pocket including clearance and the dar
 - **Shapes keep the scale they were saved with.** Changing a preset or calibrating later doesn't change shapes already in the library; use **Fix size** for those.
 - **Shadows on paper** are reduced but can still creep in under hard, low-angle light. Soft, overhead light from more than one direction works best.
 - **Seams can cross pockets** when a board is too crowded for the seam to move clear. The app warns when this happens.
-- **DXF is clipboard-only**, not a download.
-- **Needs internet on first load** for three.js and the web fonts.
+- **DXF is clipboard-only** in the browser version and installable app. The desktop app saves it as a file.
+- **The browser version needs internet** for three.js and the web fonts. The installable app needs it only for the first visit, and the desktop app not at all (without internet it falls back to system fonts).
+- **Tool photos are saved only by the desktop app.** The browser and installable app keep outlines only, because browser storage is too small for photos.
+- **The desktop app is Windows-only as released.** Electron can also build for macOS and Linux, but no builds are published for them.
 - A custom preset saved earlier under the light panel name overrides the built-in 550 × 550 mm size until you save it again with the new numbers.
 
 ## License
 
-The app code has no license file yet, so all rights are reserved by the repository owner. earcut is under the ISC license; see `vendor/earcut/LICENSE`.
+The app code has no license file yet, so all rights are reserved by the repository owner. earcut is under the ISC license (`vendor/earcut/LICENSE`) and three.js under the MIT license (`vendor/three/LICENSE`). The desktop app bundles Electron, under the MIT license.

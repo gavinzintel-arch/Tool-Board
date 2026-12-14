@@ -59,6 +59,9 @@ button:disabled{opacity:.4;cursor:default}
 .lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 .lcard{background:var(--panel);border-radius:12px;padding:10px;display:grid;gap:6px}
 .lcard svg{width:100%;height:120px;background:var(--bg);border-radius:8px}
+.lcard img{width:100%;height:120px;object-fit:contain;background:var(--bg);border-radius:8px;display:block}
+#diskbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+#diskbar code{font-size:13px;background:var(--panel);padding:3px 8px;border-radius:6px;overflow-wrap:anywhere}
 .lcard .meta{font-size:13px;color:var(--mute)}
 .lcard .row button{flex:1 1 auto}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0b0b0b;color:var(--mint);padding:10px 16px;border-radius:10px;font-size:15px;z-index:9;max-width:90vw}
@@ -152,6 +155,7 @@ code{overflow-wrap:anywhere}
   <button class="sm" id="libexport">Back up library (.json)</button>
   <label class="sm" style="margin:0"><span class="hint" style="margin:0">Restore</span> <input type="file" id="libimport" accept=".json,application/json" style="max-width:220px"></label>
  </div>
+ <div id="diskbar" class="hint" hidden><span>Library folder:</span> <code id="diskpath"></code> <button class="sm" id="diskopen">Open folder</button> <button class="sm" id="diskchange">Change folder…</button></div>
  <div class="lib" id="lib"></div>
  <p class="hint" id="libempty">No shapes yet. Capture a photo and save outlines to see them here.</p>
 </section>
@@ -323,7 +327,17 @@ function simplifyRing(ring,tol){ // midpoints of crack edges, then closed RDP
 const S={mode:'local',db:null,uid:null,shapes:[],boards:[],prefs:{}};
 const LS={get(k,d){try{const v=localStorage.getItem('tbm.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('tbm.'+k,JSON.stringify(v))}catch(e){}}};
 function setStore(txt){$('#store').textContent=txt}
+const DESK=window.tbmDesktop||null; // set by the Windows desktop app (desktop/preload.js)
+function useDisk(d){S.mode='disk';S.folder=d.folder;S.shapes=d.shapes||[];S.boards=d.boards||[];S.prefs=d.prefs||{};$('#diskbar').hidden=false;$('#diskpath').textContent=d.folder;setStore(d.portable?'Storage: portable folder beside the app':'Storage: folder on this PC')}
 async function initStore(){
+ if(DESK){
+  try{
+   const d=await DESK.load();useDisk(d);
+   // first run: carry over anything saved in this app's browser storage
+   if(!d.shapes.length&&!d.boards.length){const ls=LS.get('shapes',[]),lb=LS.get('boards',[]);if(ls.length||lb.length){S.shapes=ls;S.boards=lb;S.prefs={...LS.get('prefs',{}),...S.prefs};for(const x of ls)await DESK.saveShape(x);for(const b of lb)await DESK.saveBoard(b);await DESK.savePrefs(S.prefs)}}
+  }catch(e){console.error(e);S.shapes=LS.get('shapes',[]);S.boards=LS.get('boards',[]);S.prefs=LS.get('prefs',{});setStore('Storage: library folder unavailable');toast('Could not open the library folder: '+e.message)}
+  afterLoad();return;
+ }
  S.shapes=LS.get('shapes',[]);S.boards=LS.get('boards',[]);S.prefs=LS.get('prefs',{});
  setStore('Storage: this browser');afterLoad();
  try{
@@ -348,18 +362,20 @@ async function initStore(){
  }catch(e){setStore(S.mode==='db'?'Storage: your Claude account':'Storage: this browser only');console.warn(e)}
 }
 async function saveShape(s,quiet){
+ if(S.mode==='disk'){try{await DESK.saveShape(s)}catch(e){toast('Could not save to the library folder: '+e.message);return false}return true}
  if(S.mode==='db'){try{await S.cols.shapes.doc(s.id).set(s)}catch(e){toast('Could not save to your account: '+(e.code||e.message));return false}}
  else LS.set('shapes',S.shapes);
  return true;
 }
-async function deleteShape(id){S.shapes=S.shapes.filter(s=>s.id!==id);if(S.mode==='db'){try{await S.cols.shapes.doc(id).delete()}catch(e){toast('Delete failed: '+(e.code||e.message))}}else LS.set('shapes',S.shapes)}
-async function saveBoard(b){if(S.mode==='db'){try{await S.cols.boards.doc(b.id).set(JSON.parse(JSON.stringify(b)))}catch(e){toast('Board not saved: '+(e.code||e.message))}}else LS.set('boards',S.boards)}
-async function deleteBoard(id){S.boards=S.boards.filter(b=>b.id!==id);if(S.mode==='db'){try{await S.cols.boards.doc(id).delete()}catch(e){}}else LS.set('boards',S.boards)}
-let prefT;function savePrefs(){clearTimeout(prefT);prefT=setTimeout(async()=>{if(S.mode==='db'){try{await S.prefsDoc.set(JSON.parse(JSON.stringify(S.prefs)))}catch(e){}}else LS.set('prefs',S.prefs)},600)}
+async function deleteShape(id){S.shapes=S.shapes.filter(s=>s.id!==id);if(S.mode==='disk'){try{await DESK.deleteShape(id)}catch(e){toast('Delete failed: '+e.message)}}else if(S.mode==='db'){try{await S.cols.shapes.doc(id).delete()}catch(e){toast('Delete failed: '+(e.code||e.message))}}else LS.set('shapes',S.shapes)}
+async function saveBoard(b){if(S.mode==='disk'){try{await DESK.saveBoard(JSON.parse(JSON.stringify(b)))}catch(e){toast('Board not saved: '+e.message)}}else if(S.mode==='db'){try{await S.cols.boards.doc(b.id).set(JSON.parse(JSON.stringify(b)))}catch(e){toast('Board not saved: '+(e.code||e.message))}}else LS.set('boards',S.boards)}
+async function deleteBoard(id){S.boards=S.boards.filter(b=>b.id!==id);if(S.mode==='disk'){try{await DESK.deleteBoard(id)}catch(e){}}else if(S.mode==='db'){try{await S.cols.boards.doc(id).delete()}catch(e){}}else LS.set('boards',S.boards)}
+let prefT;function savePrefs(){clearTimeout(prefT);prefT=setTimeout(async()=>{if(S.mode==='disk'){try{await DESK.savePrefs(JSON.parse(JSON.stringify(S.prefs)))}catch(e){}}else if(S.mode==='db'){try{await S.prefsDoc.set(JSON.parse(JSON.stringify(S.prefs)))}catch(e){}}else LS.set('prefs',S.prefs)},600)}
 
 /* ---------- downloads ---------- */
 let dl=null;
 async function saveFile(name,data,mime){
+ if(DESK){try{if(data instanceof Blob)data=await data.arrayBuffer();if(data instanceof ArrayBuffer)data=new Uint8Array(data);const where=await DESK.saveFile(name,data);if(where)toast('Saved '+where);return!!where}catch(e){toast('Could not save: '+e.message);return false}}
  if(window.claude&&claude.use&&!dl){try{dl=await claude.use('downloads')}catch(e){}}
  if(dl){try{await dl.save({filename:name,data});return true}catch(e){if(e.code==='declined')return false;toast('Download unavailable here ('+(e.code||'error')+')');return false}}
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:mime}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return true;
@@ -468,7 +484,7 @@ function warp(){
  const img=new ImageData(ow,oh);for(let i=0;i<g.length;i++){img.data[i*4]=img.data[i*4+1]=img.data[i*4+2]=g[i];img.data[i*4+3]=255}
  const fc=document.createElement('canvas');fc.width=ow;fc.height=oh;fc.getContext('2d').putImageData(img,0,0);
  const firstTime=!C.flat;
- C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc};
+ C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H};
  if(firstTime||!S.prefs.manualThr){$('#thr').value=auto.toFixed(2)}
  labels();processFlat();drawStage();
 }
@@ -511,11 +527,23 @@ function renderFound(){
   el.querySelector('[data-calbtn]').onclick=()=>{const real=+el.querySelector('[data-cal]').value,meas=feret(s.abs);if(!(real>0)||!(meas>0)){toast('Type the tool\'s real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; check the corners and background size first');return}
    const k=$('#preset').value;S.prefs.cal={...(S.prefs.cal||{}),[k]:calFactor()*f};savePrefs();warp();renderCal();toast(`Scale corrected by ${((f-1)*100).toFixed(2)}% and saved for this background`)}});
 }
+function toolPhoto(s){ // colour crop of the straightened photo around one outline, as a JPEG data URL
+ const F=C.flat;if(!F||!F.hom||!C.src)return null;const H=F.hom,src=C.src,iw=C.iw,ih=C.ih;
+ const pad=Math.max(5,0.08*Math.max(s.w,s.h));
+ const x0=Math.max(0,s.cx-s.w/2-pad),y0=Math.max(0,s.cy-s.h/2-pad),x1=Math.min(F.W,s.cx+s.w/2+pad),y1=Math.min(F.H,s.cy+s.h/2+pad);
+ const k=Math.min(F.res*2,1600/Math.max(x1-x0,y1-y0)),ow=Math.max(1,Math.round((x1-x0)*k)),oh=Math.max(1,Math.round((y1-y0)*k));
+ const img=new ImageData(ow,oh),d=img.data;
+ for(let j=0;j<oh;j++)for(let i=0;i<ow;i++){const X=(x0+(i+.5)/k)*F.res,Y=(y0+(j+.5)/k)*F.res,wq=H[6]*X+H[7]*Y+H[8];let x=(H[0]*X+H[1]*Y+H[2])/wq-.5,y=(H[3]*X+H[4]*Y+H[5])/wq-.5;
+  if(x<0)x=0;if(y<0)y=0;if(x>iw-1.001)x=iw-1.001;if(y>ih-1.001)y=ih-1.001;const xa=x|0,ya=y|0,fx=x-xa,fy=y-ya,a=(ya*iw+xa)*4,b=a+iw*4,o=(j*ow+i)*4;
+  for(let c=0;c<3;c++)d[o+c]=(src[a+c]*(1-fx)+src[a+4+c]*fx)*(1-fy)+(src[b+c]*(1-fx)+src[b+4+c]*fx)*fy;d[o+3]=255}
+ const c=document.createElement('canvas');c.width=ow;c.height=oh;c.getContext('2d').putImageData(img,0,0);return c.toDataURL('image/jpeg',0.9);
+}
 $('#saveshapes').onclick=async()=>{
  const sel=C.shapes.filter(s=>s.on);if(!sel.length){toast('Tick at least one outline');return}
  const p=params();let ok=0;
  for(const s of sel){const pts=s.abs.map(([x,y])=>[r2(x-s.cx),r2(y-s.cy)]);
   const shp={id:'s'+uid(),name:s.name.trim()||'Tool',pts,w:r2(s.w),h:r2(s.h),area:r2(s.area),clr:p.clr,depth:p.dep,created:Date.now(),bg:{w:r2(C.flat.W),h:r2(C.flat.H),preset:$('#preset').value}};
+  if(S.mode==='disk'){try{const ph=toolPhoto(s);if(ph)shp.photo=await DESK.savePhoto(shp.id,shp.name,ph)}catch(e){console.warn(e)}}
   S.shapes.push(shp);if(await saveShape(shp))ok++}
  toast(ok+' shape'+(ok===1?'':'s')+' saved to the library');updateCount();
 };
@@ -570,7 +598,7 @@ function thumb(s){const pad=Math.max(s.w,s.h)*0.08+s.clr;return`<svg viewBox="${
 function renderLib(){
  updateCount();const q=$('#libsearch').value.trim().toLowerCase();const list=S.shapes.filter(s=>!q||s.name.toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
  $('#libempty').hidden=S.shapes.length>0;
- $('#lib').innerHTML=list.map(s=>`<div class="lcard" data-id="${esc(s.id)}">${thumb(s)}<input type="text" value="${esc(s.name)}" aria-label="Name" data-f="name"><div class="meta">length ${feret(s.pts).toFixed(1)} mm · ${s.w} × ${s.h} mm</div><div class="row"><div><label>Real length mm</label><input type="number" step="0.1" min="1" data-real placeholder="${feret(s.pts).toFixed(1)}"></div><div style="align-self:end"><button class="sm" data-a="fix" style="width:100%">Fix size</button></div></div><div class="row"><div><label>Clearance mm</label><input type="number" step="0.1" min="0" value="${s.clr}" data-f="clr"></div><div><label>Depth mm</label><input type="number" step="0.5" min="0.5" value="${s.depth}" data-f="depth"></div></div><div class="row"><button class="sm pri" data-a="add">Add to board</button><button class="sm" data-a="del">Delete</button></div></div>`).join('');
+ $('#lib').innerHTML=list.map(s=>`<div class="lcard" data-id="${esc(s.id)}">${s.photo&&S.mode==='disk'?`<img src="${esc(DESK.photoURL(s.photo))}" alt="Photo of ${esc(s.name)}" loading="lazy">`:''}${thumb(s)}<input type="text" value="${esc(s.name)}" aria-label="Name" data-f="name"><div class="meta">length ${feret(s.pts).toFixed(1)} mm · ${s.w} × ${s.h} mm</div><div class="row"><div><label>Real length mm</label><input type="number" step="0.1" min="1" data-real placeholder="${feret(s.pts).toFixed(1)}"></div><div style="align-self:end"><button class="sm" data-a="fix" style="width:100%">Fix size</button></div></div><div class="row"><div><label>Clearance mm</label><input type="number" step="0.1" min="0" value="${s.clr}" data-f="clr"></div><div><label>Depth mm</label><input type="number" step="0.5" min="0.5" value="${s.depth}" data-f="depth"></div></div><div class="row"><button class="sm pri" data-a="add">Add to board</button><button class="sm" data-a="del">Delete</button></div></div>`).join('');
  $('#lib').querySelectorAll('.lcard').forEach(el=>{const s=S.shapes.find(x=>x.id===el.dataset.id);
   el.querySelector('[data-a=fix]').onclick=()=>{const real=+el.querySelector('[data-real]').value,meas=feret(s.pts);if(!(real>0)){toast('Type the real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; recapture this tool instead');return}
    s.pts=s.pts.map(([x,y])=>[r2(x*f),r2(y*f)]);s.w=r2(s.w*f);s.h=r2(s.h*f);s.area=r2(s.area*f*f);saveShape(s);renderLib();drawBoard();toast(`${s.name} scaled by ${((f-1)*100).toFixed(2)}%`)};
@@ -579,6 +607,7 @@ function renderLib(){
   let armed=false;el.querySelector('[data-a=del]').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to delete';setTimeout(()=>{armed=false;e.target.textContent='Delete'},3000);return}deleteShape(s.id).then(renderLib)}});
 }
 $('#libsearch').oninput=renderLib;
+if(DESK){$('#diskopen').onclick=()=>DESK.openFolder();$('#diskchange').onclick=async()=>{try{const d=await DESK.chooseFolder();if(!d)return;useDisk(d);afterLoad();renderLib();toast('Library folder changed')}catch(e){toast('Could not use that folder: '+e.message)}};$('#cpdxf').textContent='Save DXF'}
 $('#libexport').onclick=()=>saveFile('tool-library.json',JSON.stringify({version:1,shapes:S.shapes},null,1),'application/json');
 $('#libimport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const have=new Set(S.shapes.map(s=>s.id));let n=0;for(const s of(j.shapes||[])){if(!s||!Array.isArray(s.pts)||have.has(s.id))continue;const shp={id:String(s.id||'s'+uid()),name:String(s.name||'Tool'),pts:s.pts.map(p=>[+p[0],+p[1]]),w:+s.w,h:+s.h,area:+s.area||0,clr:+s.clr||0,depth:+s.depth||15,created:+s.created||Date.now()};S.shapes.push(shp);await saveShape(shp);n++}toast(n+' shapes restored');renderLib()}catch(err){toast('That file is not a library backup')}e.target.value=''};
 
@@ -889,6 +918,7 @@ $('#exsvg').onclick=()=>{const rs=outlineRings();const paths=rs.map(r=>`<path d=
 $('#cpdxf').onclick=async()=>{const rs=outlineRings();const L=['0','SECTION','2','HEADER','9','$INSUNITS','70','4','0','ENDSEC','0','SECTION','2','ENTITIES'];
  const poly=(pts,layer)=>{L.push('0','LWPOLYLINE','8',layer,'90',String(pts.length),'70','1');for(const p of pts)L.push('10',p[0].toFixed(3),'20',(B.h-p[1]).toFixed(3))};
  poly([[0,0],[B.w,0],[B.w,B.h],[0,B.h]],'BOARD');for(const r of rs)poly(r.pts,'POCKETS');L.push('0','ENDSEC','0','EOF');
+ if(DESK){await saveFile(fname()+'.dxf',L.join('\n'),'application/dxf');return}
  try{await navigator.clipboard.writeText(L.join('\n'));toast('DXF copied. Paste it into a text file named board.dxf')}catch(e){toast('Copy was blocked here')}};
 
 /* ---------- 3D preview ---------- */
