@@ -6,7 +6,7 @@ function afterLoad(){
  renderPresets();renderCameras();updateCount();renderFolders();
  if(!S.boards.length){S.boards.push(newBoardObj())}
  B=S.boards.find(b=>b.id===S.prefs.board)||S.boards[0];sel=-1;
- renderBoardUI();if(!$('#tab-library').hidden)renderLib();
+ applyBoardLayout();renderBoardUI();if(!$('#tab-library').hidden)renderLib();
 }
 function renderBoardUI(){
  renderBed();

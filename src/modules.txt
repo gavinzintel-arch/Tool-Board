@@ -16,6 +16,7 @@ js/board.js
 js/autogen.js
 js/board-labels.js
 js/board-canvas.js
+js/board-view.js
 js/model.js
 js/tiling.js
 js/mesh.js

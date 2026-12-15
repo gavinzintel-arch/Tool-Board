@@ -122,6 +122,7 @@ The script is split into modules in `src/js/`, one per part of the app. `build.p
 | `autogen.js` | Auto-generate: turning tools, finger holes, name labels and packing the board. |
 | `board-labels.js` | Tool labels on/off and the station label. |
 | `board-canvas.js` | Drawing the board, dragging and the selected item's settings. |
+| `board-view.js` | The Board tab's two layouts: **Board view** (settings beside the selected tool, rotate handle, board kept on screen) and **Classic**. |
 | `model.js` | Pocket outlines and depths for the solid model. |
 | `tiling.js` | Splitting a board into print-bed tiles with dovetail joints. |
 | `mesh.js` | Building the watertight STL mesh of each tile. |
@@ -197,7 +198,8 @@ Then press **Calibrate**, check the average error (under about 1 pixel is good),
 4. **Check the outlines.** The straightened view shows the photo at true scale with each traced tool. Adjust if needed:
    - **Darkness cut-off** / **Auto cut-off:** how dark a pixel must be to count as tool.
    - **Ignore shadows (paper):** turns on by itself for paper sizes. Tool shows in green and ignored shadow in orange. If a shadow still gets in, slide the cut-off left until orange covers it.
-   - **Edge smoothing**, **Ignore border** and **Smallest part:** clean up jagged edges, the background's border and specks.
+   - **Edge smoothing**, **Ignore border** and **Smallest part:** fill in small nicks in what counts as tool, and ignore the background's border and specks.
+   - **Outline smoothness:** how much the traced line itself is smoothed (0.5 mm by default). The outline is traced between pixels from the photo's shading, so it doesn't step from pixel to pixel, and the smoothing doesn't make it bigger or smaller. Raise it if a pocket wall still looks rippled; lower it if sharp corners get too round. It applies to outlines you capture from now on, so to smooth a tool already in the library, capture it again.
    - **Default clearance (offset)** and **Default pocket depth:** starting values for new shapes. Both can be changed per tool later.
 5. **Calibrate the scale (recommended once per background, if you don't use the calibration plate).** Each outline shows its tip-to-tip length. Type the tool's real length into **Real length** and press **Calibrate scale**. Every outline is corrected, and the correction is saved for that background preset, so later photos on the same background use it too. Measure the straight-line distance between the two points farthest apart (for a wrench, end to end).
 6. **Save.** Tap outlines in the picture to tick or untick them, name each one, and press **Save checked to library**. The library keeps the exact traced outline; clearance is added only when the shape is placed on a board.
@@ -232,7 +234,8 @@ On the Board tab, the **Board labels** card works on every board:
 
 1. **Board settings:** name, width, height, thickness and edge margin. **New board** and **Delete board** manage several saved boards.
 2. **Add tools** from the library list. Drag them into place, or use **Auto-arrange**, then **Shrink board to fit**.
-3. **Select a tool** to edit it:
+3. **Select a tool** to edit it. In **Board view** (the default, chosen at the top right of the board) its settings open in a panel right beside it on the board, and on a phone as a sheet along the bottom of the screen, so the board stays in sight while you change them. On a computer the board also stays on screen while you scroll the cards on the left. Press **Done** or `Esc` to close the panel. **Classic** keeps the original layout, with the settings at the bottom of the left column; the choice is remembered.
+   - **Turn handle (Board view):** drag the round handle above the selected tool around it to turn it, 1° at a time, or 15° steps with Shift held.
    - **Sinks into board:** pocket depth for that tool. Each tool, hole and slot has its own depth, capped so at least 1 mm of floor remains.
    - **Rotation:** −90°, −15°, −1°, +1°, +15°, +90° buttons, a slider, or an exact angle.
    - **Clearance mm**, **Flip**, **Duplicate** and **Remove**.
@@ -240,7 +243,7 @@ On the Board tab, the **Board labels** card works on every board:
 5. **Labels:** select a tool and press **Add name label**, or type text and press **Add label**. Labels can be **Recessed** into the board or **Raised** above it, with their own text height and depth. Keep text about 6 mm tall or more so the letters print cleanly.
 6. **Print bed:** set the bed width and depth (default 325 × 325 mm), turn **Dovetail joints between pieces** on or off, and set **Joint clearance** (0.3 mm to start) and **Dovetail size**. When the board is bigger than the bed, blue seam lines and dovetails appear, and each piece is named A1, A2, B1 and so on. Seams and dovetails are moved away from pockets where there is room. If a seam still crosses a pocket, the app warns you, and you can drag the tool off the blue line.
 
-**Keyboard shortcuts on the Board tab:** arrow keys nudge 1 mm (Shift for 10 mm), `[` and `]` rotate 1° (Shift for 15°), `R` rotates 90°, `Delete` removes the selection.
+**Keyboard shortcuts on the Board tab:** arrow keys nudge 1 mm (Shift for 10 mm), `[` and `]` rotate 1° (Shift for 15°), `R` rotates 90°, `Delete` removes the selection, `Esc` closes the selected tool's panel.
 
 In the board view, the shaded area is the pocket including clearance and the dark line is the traced tool. Pockets that overlap merge into one cavity.
 
@@ -306,6 +309,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 
 ## Version history
 
+- **1.1.1:** the first full release with lens calibration (from 1.1.0-beta.1). Board view on the Board tab: the selected tool's depth, rotation and other settings open right beside it on the board (a bottom sheet on phones), a handle on the board turns the tool, and the board stays on screen while the left column scrolls; **Classic** switches back to the earlier layout. Smoother pocket walls: outlines are traced between pixels and smoothed without changing their size, with an **Outline smoothness** slider on the Capture tab.
 - **1.1.0 (beta, 1.1.0-beta.1):** lens calibration: a Cameras tab with a camera library, a quick one-photo calibration with several plates for fixed cameras, and a guided 12-photo calibration with shot diagrams and instant checks for handheld cameras; the Capture tab's **Camera used** takes the lens distortion out of each photo before measuring. Setup guide in [docs/lens-calibration.md](docs/lens-calibration.md).
 - **1.0.3:** the calibration plate: a printable plate (STL from the Capture tab) that the app finds in each photo and uses to set the scale and perspective from its hole centres, with the corner handles kept as a fallback.
 - **1.0.2:** no changes to how the app works. The source is split into modules (`src/`), the desktop app's folder storage moved into `desktop/library.js`, and automated tests run on every change.

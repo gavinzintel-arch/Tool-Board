@@ -34,13 +34,38 @@ function traceRings(m,w,h){
  return rings;
 }
 function rdp(pts,tol){const n=pts.length;if(n<3)return pts.slice();const keep=new Uint8Array(n);keep[0]=keep[n-1]=1;const st=[[0,n-1]];while(st.length){const[a,b]=st.pop();const[ax,ay]=pts[a],[bx,by]=pts[b];const dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy)||1e-9;let md=-1,mi=-1;for(let i=a+1;i<b;i++){const d=Math.abs((pts[i][0]-ax)*dy-(pts[i][1]-ay)*dx)/L;if(d>md){md=d;mi=i}}if(md>tol){keep[mi]=1;st.push([a,mi],[mi,b])}}return pts.filter((_,i)=>keep[i])}
-function simplifyRing(ring,tol){ // midpoints of crack edges, then closed RDP
- const n=ring.length,mid=new Array(n);for(let i=0;i<n;i++){const a=ring[i],b=ring[(i+1)%n];mid[i]=[(a[0]+b[0])/2,(a[1]+b[1])/2]}
- // light smoothing pass
- const sm=mid.map((p,i)=>{const a=mid[(i-1+n)%n],c=mid[(i+1)%n];return[(a[0]+2*p[0]+c[0])/4,(a[1]+2*p[1]+c[1])/4]});
- let far=0,fd=-1;for(let i=0;i<n;i++){const d=(sm[i][0]-sm[0][0])**2+(sm[i][1]-sm[0][1])**2;if(d>fd){fd=d;far=i}}
- if(n<8)return sm;
- const A=rdp(sm.slice(0,far+1),tol),B=rdp(sm.slice(far).concat([sm[0]]),tol);
+function rdpRing(pts,tol){ // RDP on a closed ring: split at the point farthest from the first, simplify both halves
+ const n=pts.length;if(n<8)return pts.slice();let far=0,fd=-1;for(let i=0;i<n;i++){const d=(pts[i][0]-pts[0][0])**2+(pts[i][1]-pts[0][1])**2;if(d>fd){fd=d;far=i}}
+ const A=rdp(pts.slice(0,far+1),tol),B=rdp(pts.slice(far).concat([pts[0]]),tol);
  return A.slice(0,-1).concat(B.slice(0,-1));
 }
-
+/* ---------- subpixel, smooth outlines ----------
+ A traced ring follows pixel edges, so on its own it is a staircase. crackPoints puts one point on each pixel
+ edge where the real boundary crosses it (between the centres of the pixel inside and the one outside), which
+ removes the staircase without moving the outline. smoothPath then evens out what noise is left. */
+// crack edge a→b (pixel corners, y-down, inside on the right as traceRings makes them): the pixel inside, and the unit step to the pixel outside
+const crackSides=(a,b)=>{const ux=b[1]-a[1],uy=a[0]-b[0];return{ix:Math.floor((a[0]+b[0]-ux)/2),iy:Math.floor((a[1]+b[1]-uy)/2),ux,uy}};
+// off(a,b): how far (pixels, at most ½) the boundary lies outside the crack edge's midpoint
+function crackPoints(ring,off){const n=ring.length,out=new Array(n);for(let i=0;i<n;i++){const a=ring[i],b=ring[(i+1)%n],ux=b[1]-a[1],uy=a[0]-b[0],s=off?off(a,b):0;out[i]=[(a[0]+b[0])/2+ux*s,(a[1]+b[1])/2+uy*s]}return out}
+// boundary offset from a grey image: where the brightness, interpolated between the two pixel centres, crosses thr (dark = inside)
+function greyOff(f,thr){return(a,b)=>{const{ix,iy,ux,uy}=crackSides(a,b),fi=f(ix,iy),fo=f(ix+ux,iy+uy);if(!(fi<thr&&fo>=thr))return 0;return Math.max(-0.5,Math.min(0.5,(thr-fi)/(fo-fi)-0.5))}}
+// boundary offset from an antialiased fill (alpha 0–255, inside where alpha > 127): the coverage of the four pixels across the edge adds up to where the edge is
+function coverageOff(cov,w,h){const c=(x,y)=>x<0||y<0||x>=w||y>=h?0:cov[y*w+x]/255;
+ return(a,b)=>{const{ix,iy,ux,uy}=crackSides(a,b);return Math.max(-0.5,Math.min(0.5,c(ix-ux,iy-uy)+c(ix,iy)+c(ix+ux,iy+uy)+c(ix+2*ux,iy+2*uy)-2))}}
+// evenly spaced points along a path, about `step` apart (closed: back to the start)
+function resamplePath(pts,step,closed){const n=pts.length;if(n<3)return pts.map(p=>p.slice());const P=closed?pts.concat([pts[0]]):pts,L=[0];
+ for(let i=1;i<P.length;i++)L.push(L[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));const tot=L[L.length-1];if(!(tot>0))return pts.map(p=>p.slice());
+ const m=Math.max(closed?8:2,Math.round(tot/step)),ds=tot/m,out=[];let j=0;
+ for(let k=0;k<(closed?m:m+1);k++){const s=Math.min(tot,k*ds);while(j<P.length-2&&L[j+1]<s)j++;const t=L[j+1]>L[j]?(s-L[j])/(L[j+1]-L[j]):0;out.push([P[j][0]+(P[j+1][0]-P[j][0])*t,P[j][1]+(P[j+1][1]-P[j][1])*t])}
+ return out}
+// Gaussian smoothing (sig in samples) applied as 2G − G·G ("twicing"): irons out small wiggles but leaves curves and
+// straight runs where they are, so the outline neither shrinks nor grows. An open path keeps its two end points.
+function smoothPath(pts,sig,closed){const n=pts.length;if(!(sig>0)||n<(closed?5:3))return pts.map(p=>p.slice());
+ const r=Math.max(1,Math.ceil(3*sig)),k=[];let ks=0;for(let i=-r;i<=r;i++){const v=Math.exp(-i*i/(2*sig*sig));k.push(v);ks+=v}
+ const at=(P,i)=>{if(closed)return P[((i%n)+n)%n];if(i<0){const q=P[Math.min(n-1,-i)];return[2*P[0][0]-q[0],2*P[0][1]-q[1]]}
+  if(i>=n){const q=P[Math.max(0,2*(n-1)-i)];return[2*P[n-1][0]-q[0],2*P[n-1][1]-q[1]]}return P[i]};
+ const G=P=>P.map((_,i)=>{let x=0,y=0;for(let j=-r;j<=r;j++){const q=at(P,i+j),v=k[j+r];x+=v*q[0];y+=v*q[1]}return[x/ks,y/ks]});
+ const g1=G(pts),g2=G(g1);return pts.map((_,i)=>[2*g1[i][0]-g2[i][0],2*g1[i][1]-g2[i][1]])}
+// a traced ring (pixel corners) to a smooth, simplified outline in pixels: subpixel points, resampled every ½ px,
+// smoothed with sig (pixels), then simplified to within tol pixels
+function smoothRing(ring,off,sig,tol){const p=resamplePath(crackPoints(ring,off),0.5,true);return rdpRing(smoothPath(p,sig/0.5,true),tol)}

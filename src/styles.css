@@ -99,3 +99,29 @@ code{overflow-wrap:anywhere}
 .ltips{padding-left:18px;margin:0 0 10px}
 :root[data-theme=dark] .filebtn.pri{background:var(--mint);color:#0b0b0b;border-color:var(--mint)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .filebtn.pri{background:var(--mint);color:#0b0b0b;border-color:var(--mint)}}
+/* board tab: board view layout (classic layout uses the rules above unchanged) */
+.selhead{display:flex;gap:8px;align-items:start;justify-content:space-between}
+.selhead h2{flex:1 1 auto}
+#selx{flex:0 0 auto;display:none}
+.bvonly{display:none}
+.bview .bvonly{display:inline}
+.bview #bstage{overflow:visible;touch-action:auto}
+.bview #bcv{touch-action:none;border-radius:12px}
+.bview #selcard{position:absolute;z-index:5;width:310px;max-height:min(560px,calc(100vh - 24px));overflow:auto;padding:12px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.bview #selcard h2{font-size:17px;margin:4px 0 0}
+.bview #selcard label{margin-top:6px}
+.bview #selcard button.sm{padding:4px 8px;font-size:13px}
+.bview #selcard [data-rot]{flex:1 1 38px}
+.bview #selx{display:block}
+@media(min-width:861px){
+ .bview #bmain{position:sticky;top:8px}
+}
+@media(max-width:860px){
+ .bview #bmain{order:-1}
+ .bview #selcard{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:42vh;border-radius:14px 14px 0 0;padding:12px clamp(12px,3vw,28px) 16px;z-index:8}
+ .bview #selcard .hint{display:none}
+}
+.bview #selcard input[type=number],.bview #selcard input[type=text],.bview #selcard select{min-height:36px;padding:5px 8px}
+.bview #selcard [data-rot]{flex:1 1 0;padding:4px 2px}
+.bview #selcard .hint{font-size:12px;line-height:1.4}
+@media(max-width:860px){.bview:has(#selcard:not([hidden])){padding-bottom:42vh}}

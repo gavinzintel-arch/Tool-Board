@@ -117,6 +117,32 @@ code{overflow-wrap:anywhere}
 .ltips{padding-left:18px;margin:0 0 10px}
 :root[data-theme=dark] .filebtn.pri{background:var(--mint);color:#0b0b0b;border-color:var(--mint)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .filebtn.pri{background:var(--mint);color:#0b0b0b;border-color:var(--mint)}}
+/* board tab: board view layout (classic layout uses the rules above unchanged) */
+.selhead{display:flex;gap:8px;align-items:start;justify-content:space-between}
+.selhead h2{flex:1 1 auto}
+#selx{flex:0 0 auto;display:none}
+.bvonly{display:none}
+.bview .bvonly{display:inline}
+.bview #bstage{overflow:visible;touch-action:auto}
+.bview #bcv{touch-action:none;border-radius:12px}
+.bview #selcard{position:absolute;z-index:5;width:310px;max-height:min(560px,calc(100vh - 24px));overflow:auto;padding:12px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.bview #selcard h2{font-size:17px;margin:4px 0 0}
+.bview #selcard label{margin-top:6px}
+.bview #selcard button.sm{padding:4px 8px;font-size:13px}
+.bview #selcard [data-rot]{flex:1 1 38px}
+.bview #selx{display:block}
+@media(min-width:861px){
+ .bview #bmain{position:sticky;top:8px}
+}
+@media(max-width:860px){
+ .bview #bmain{order:-1}
+ .bview #selcard{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:42vh;border-radius:14px 14px 0 0;padding:12px clamp(12px,3vw,28px) 16px;z-index:8}
+ .bview #selcard .hint{display:none}
+}
+.bview #selcard input[type=number],.bview #selcard input[type=text],.bview #selcard select{min-height:36px;padding:5px 8px}
+.bview #selcard [data-rot]{flex:1 1 0;padding:4px 2px}
+.bview #selcard .hint{font-size:12px;line-height:1.4}
+@media(max-width:860px){.bview:has(#selcard:not([hidden])){padding-bottom:42vh}}
 </style>
 </head>
 <body>
@@ -174,6 +200,9 @@ code{overflow-wrap:anywhere}
     <p class="hint">Green is what counts as tool, orange is what was ignored as shadow. If a shadow still sneaks in, slide the cut-off left until the orange covers it.</p>
     <label for="smooth">Edge smoothing <span id="smoothv"></span></label>
     <input type="range" id="smooth" min="0" max="2" step="0.1" value="0.5">
+    <label for="curve">Outline smoothness <span id="curvev"></span></label>
+    <input type="range" id="curve" min="0" max="1.5" step="0.05" value="0.5">
+    <p class="hint">Edge smoothing fills in small nicks in what counts as tool. Outline smoothness smooths the traced line itself, so pocket walls come out smooth instead of stepped; it doesn't make the outline bigger or smaller, but high values round off sharp corners.</p>
     <label for="margin">Ignore border <span id="marginv"></span></label>
     <input type="range" id="margin" min="0" max="20" step="0.5" value="4">
     <label for="minarea">Smallest part <span id="minareav"></span></label>
@@ -259,8 +288,8 @@ code{overflow-wrap:anywhere}
 
 <!-- BOARD -->
 <section id="tab-board" hidden>
- <div class="cols">
-  <div class="side">
+ <div class="cols" id="bcols">
+  <div class="side" id="bside">
    <div class="card">
     <h2>Board</h2>
     <div class="row"><select id="boardsel" aria-label="Saved boards"></select></div>
@@ -318,7 +347,7 @@ code{overflow-wrap:anywhere}
     <input type="text" id="sttext" placeholder="e.g. Station 4" aria-label="Station or workcell label text" style="margin-top:6px">
    </div>
    <div class="card" id="selcard" hidden>
-    <h2 id="selname">Selected</h2>
+    <div class="selhead"><h2 id="selname">Selected</h2><button class="sm" id="selx" aria-label="Done editing, deselect" title="Deselect (Esc)">Done</button></div>
     <div data-for="label">
      <label for="stext">Label text</label><input type="text" id="stext">
      <div class="row">
@@ -346,15 +375,19 @@ code{overflow-wrap:anywhere}
     </div>
     <div class="row" style="margin-top:8px" data-for="tool"><button class="sm" id="toollabel">Add name label</button><button class="sm" id="toolhole">Add finger hole</button></div>
     <div class="row" style="margin-top:8px"><button class="sm" id="dup">Duplicate</button><button class="sm" id="del">Remove</button></div>
-    <p class="hint">Keys: arrows nudge 1 mm (Shift 10), <span class="k">[</span> <span class="k">]</span> rotate 1° (Shift 15°), <span class="k">R</span> 90°, <span class="k">Del</span> remove.</p>
+    <p class="hint">Keys: arrows nudge 1 mm (Shift 10), <span class="k">[</span> <span class="k">]</span> rotate 1° (Shift 15°), <span class="k">R</span> 90°, <span class="k">Del</span> remove<span class="bvonly">, <span class="k">Esc</span> done. Drag the round handle above a tool to turn it (Shift snaps to 15°)</span>.</p>
    </div>
   </div>
-  <div>
+  <div id="bmain">
    <div class="stagebar">
     <button class="sm" id="arrange">Auto-arrange</button>
     <button class="sm" id="fitboard">Shrink board to fit</button>
     <button class="sm" id="repack">Pack &amp; size board</button>
     <span class="hint" id="bwarn" style="margin:0"></span>
+    <div class="seg" id="blayout" role="group" aria-label="Board layout" style="margin-left:auto">
+     <button class="sm" id="lyboard" aria-pressed="true" title="Board stays in view; edit the selected tool beside it">Board view</button>
+     <button class="sm" id="lyclassic" aria-pressed="false" title="The original layout, with the selected tool's settings at the bottom of the left column">Classic</button>
+    </div>
    </div>
    <div class="stage" id="bstage" style="background:var(--panel)"><canvas id="bcv"></canvas><div class="empty" id="bempty" style="color:var(--mute)">Add tools from the library on the left.</div></div>
    <div class="stagebar" style="margin-top:14px">
@@ -490,16 +523,41 @@ function traceRings(m,w,h){
  return rings;
 }
 function rdp(pts,tol){const n=pts.length;if(n<3)return pts.slice();const keep=new Uint8Array(n);keep[0]=keep[n-1]=1;const st=[[0,n-1]];while(st.length){const[a,b]=st.pop();const[ax,ay]=pts[a],[bx,by]=pts[b];const dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy)||1e-9;let md=-1,mi=-1;for(let i=a+1;i<b;i++){const d=Math.abs((pts[i][0]-ax)*dy-(pts[i][1]-ay)*dx)/L;if(d>md){md=d;mi=i}}if(md>tol){keep[mi]=1;st.push([a,mi],[mi,b])}}return pts.filter((_,i)=>keep[i])}
-function simplifyRing(ring,tol){ // midpoints of crack edges, then closed RDP
- const n=ring.length,mid=new Array(n);for(let i=0;i<n;i++){const a=ring[i],b=ring[(i+1)%n];mid[i]=[(a[0]+b[0])/2,(a[1]+b[1])/2]}
- // light smoothing pass
- const sm=mid.map((p,i)=>{const a=mid[(i-1+n)%n],c=mid[(i+1)%n];return[(a[0]+2*p[0]+c[0])/4,(a[1]+2*p[1]+c[1])/4]});
- let far=0,fd=-1;for(let i=0;i<n;i++){const d=(sm[i][0]-sm[0][0])**2+(sm[i][1]-sm[0][1])**2;if(d>fd){fd=d;far=i}}
- if(n<8)return sm;
- const A=rdp(sm.slice(0,far+1),tol),B=rdp(sm.slice(far).concat([sm[0]]),tol);
+function rdpRing(pts,tol){ // RDP on a closed ring: split at the point farthest from the first, simplify both halves
+ const n=pts.length;if(n<8)return pts.slice();let far=0,fd=-1;for(let i=0;i<n;i++){const d=(pts[i][0]-pts[0][0])**2+(pts[i][1]-pts[0][1])**2;if(d>fd){fd=d;far=i}}
+ const A=rdp(pts.slice(0,far+1),tol),B=rdp(pts.slice(far).concat([pts[0]]),tol);
  return A.slice(0,-1).concat(B.slice(0,-1));
 }
-
+/* ---------- subpixel, smooth outlines ----------
+ A traced ring follows pixel edges, so on its own it is a staircase. crackPoints puts one point on each pixel
+ edge where the real boundary crosses it (between the centres of the pixel inside and the one outside), which
+ removes the staircase without moving the outline. smoothPath then evens out what noise is left. */
+// crack edge a→b (pixel corners, y-down, inside on the right as traceRings makes them): the pixel inside, and the unit step to the pixel outside
+const crackSides=(a,b)=>{const ux=b[1]-a[1],uy=a[0]-b[0];return{ix:Math.floor((a[0]+b[0]-ux)/2),iy:Math.floor((a[1]+b[1]-uy)/2),ux,uy}};
+// off(a,b): how far (pixels, at most ½) the boundary lies outside the crack edge's midpoint
+function crackPoints(ring,off){const n=ring.length,out=new Array(n);for(let i=0;i<n;i++){const a=ring[i],b=ring[(i+1)%n],ux=b[1]-a[1],uy=a[0]-b[0],s=off?off(a,b):0;out[i]=[(a[0]+b[0])/2+ux*s,(a[1]+b[1])/2+uy*s]}return out}
+// boundary offset from a grey image: where the brightness, interpolated between the two pixel centres, crosses thr (dark = inside)
+function greyOff(f,thr){return(a,b)=>{const{ix,iy,ux,uy}=crackSides(a,b),fi=f(ix,iy),fo=f(ix+ux,iy+uy);if(!(fi<thr&&fo>=thr))return 0;return Math.max(-0.5,Math.min(0.5,(thr-fi)/(fo-fi)-0.5))}}
+// boundary offset from an antialiased fill (alpha 0–255, inside where alpha > 127): the coverage of the four pixels across the edge adds up to where the edge is
+function coverageOff(cov,w,h){const c=(x,y)=>x<0||y<0||x>=w||y>=h?0:cov[y*w+x]/255;
+ return(a,b)=>{const{ix,iy,ux,uy}=crackSides(a,b);return Math.max(-0.5,Math.min(0.5,c(ix-ux,iy-uy)+c(ix,iy)+c(ix+ux,iy+uy)+c(ix+2*ux,iy+2*uy)-2))}}
+// evenly spaced points along a path, about `step` apart (closed: back to the start)
+function resamplePath(pts,step,closed){const n=pts.length;if(n<3)return pts.map(p=>p.slice());const P=closed?pts.concat([pts[0]]):pts,L=[0];
+ for(let i=1;i<P.length;i++)L.push(L[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));const tot=L[L.length-1];if(!(tot>0))return pts.map(p=>p.slice());
+ const m=Math.max(closed?8:2,Math.round(tot/step)),ds=tot/m,out=[];let j=0;
+ for(let k=0;k<(closed?m:m+1);k++){const s=Math.min(tot,k*ds);while(j<P.length-2&&L[j+1]<s)j++;const t=L[j+1]>L[j]?(s-L[j])/(L[j+1]-L[j]):0;out.push([P[j][0]+(P[j+1][0]-P[j][0])*t,P[j][1]+(P[j+1][1]-P[j][1])*t])}
+ return out}
+// Gaussian smoothing (sig in samples) applied as 2G − G·G ("twicing"): irons out small wiggles but leaves curves and
+// straight runs where they are, so the outline neither shrinks nor grows. An open path keeps its two end points.
+function smoothPath(pts,sig,closed){const n=pts.length;if(!(sig>0)||n<(closed?5:3))return pts.map(p=>p.slice());
+ const r=Math.max(1,Math.ceil(3*sig)),k=[];let ks=0;for(let i=-r;i<=r;i++){const v=Math.exp(-i*i/(2*sig*sig));k.push(v);ks+=v}
+ const at=(P,i)=>{if(closed)return P[((i%n)+n)%n];if(i<0){const q=P[Math.min(n-1,-i)];return[2*P[0][0]-q[0],2*P[0][1]-q[1]]}
+  if(i>=n){const q=P[Math.max(0,2*(n-1)-i)];return[2*P[n-1][0]-q[0],2*P[n-1][1]-q[1]]}return P[i]};
+ const G=P=>P.map((_,i)=>{let x=0,y=0;for(let j=-r;j<=r;j++){const q=at(P,i+j),v=k[j+r];x+=v*q[0];y+=v*q[1]}return[x/ks,y/ks]});
+ const g1=G(pts),g2=G(g1);return pts.map((_,i)=>[2*g1[i][0]-g2[i][0],2*g1[i][1]-g2[i][1]])}
+// a traced ring (pixel corners) to a smooth, simplified outline in pixels: subpixel points, resampled every ½ px,
+// smoothed with sig (pixels), then simplified to within tol pixels
+function smoothRing(ring,off,sig,tol){const p=resamplePath(crackPoints(ring,off),0.5,true);return rdpRing(smoothPath(p,sig/0.5,true),tol)}
 /* ---------- storage ---------- */
 const S={mode:'local',db:null,uid:null,shapes:[],boards:[],prefs:{}};
 const LS={get(k,d){try{const v=localStorage.getItem('tbm.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('tbm.'+k,JSON.stringify(v))}catch(e){}}};
@@ -908,11 +966,11 @@ function checkPlates(found,w,h){
 let shadowSet=false;
 const C={raw:null,lens:null,img:null,iw:0,ih:0,src:null,quad:null,view:'photo',flat:null,shapes:[],drag:-1};
 const cv=$('#cv'),ctx=cv.getContext('2d');
-const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
-function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
+const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,curve:+$('#curve').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
+function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#curvev').textContent=p.curve.toFixed(2)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
 labels();
 let procT;const reprocess=()=>{labels();clearTimeout(procT);procT=setTimeout(()=>{if(C.flat){processFlat();drawStage()}},120)};
-for(const id of['thr','smooth','margin','minarea'])$('#'+id).oninput=reprocess;
+for(const id of['thr','smooth','curve','margin','minarea'])$('#'+id).oninput=reprocess;
 $('#thr').addEventListener('change',()=>{S.prefs.manualThr=true});
 $('#autothr').addEventListener('click',()=>{S.prefs.manualThr=false});
 $('#clr').oninput=()=>{labels();drawStage();S.prefs.clr=+$('#clr').value;savePrefs()};
@@ -1042,7 +1100,9 @@ function processFlat(){
   for(let k=0;k<m.length;k++)m[k]=out[k]?0:1;
   const rings=traceRings(m,bw,bh);let best=null,ba=0;for(const r of rings){const a=area(r);if(a>ba){ba=a;best=r}}
   if(!best)continue;
-  const simp=simplifyRing(best,0.6);
+  // subpixel outline from the grey image, then smoothed by "Outline smoothness" without shrinking or growing it
+  const grey=(ix,iy)=>{const X=ix+x0-1,Y=iy+y0-1;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
+  const simp=smoothRing(best,greyOff(grey,p.thr),p.curve*res,0.15);
   const abs=simp.map(([x,y])=>[(x+x0-1)/res,(y+y0-1)/res]);
   found.push({abs,area:qt/res/res});
  }
@@ -1332,7 +1392,7 @@ function afterLoad(){
  renderPresets();renderCameras();updateCount();renderFolders();
  if(!S.boards.length){S.boards.push(newBoardObj())}
  B=S.boards.find(b=>b.id===S.prefs.board)||S.boards[0];sel=-1;
- renderBoardUI();if(!$('#tab-library').hidden)renderLib();
+ applyBoardLayout();renderBoardUI();if(!$('#tab-library').hidden)renderLib();
 }
 function renderBoardUI(){
  renderBed();
@@ -1474,7 +1534,7 @@ let bScale=1,bOff=[0,0],overlaps=new Set();
 const bcv=$('#bcv'),bctx=bcv.getContext('2d');
 function drawBoard(){
  if(!B||$('#tab-board').hidden)return;
- const box=$('#bstage').clientWidth||600,dpr=window.devicePixelRatio||1,pad=16;
+ const box=$('#bstage').clientWidth||600,dpr=window.devicePixelRatio||1,pad=boardView()?28:16;
  const sc=Math.min((box-2*pad)/B.w,560/B.h);bScale=sc;const ch=B.h*sc+2*pad;bOff=[(box-B.w*sc)/2,pad];
  bcv.width=Math.round(box*dpr);bcv.height=Math.round(ch*dpr);bcv.style.height=ch+'px';
  const c=bctx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,box,ch);
@@ -1503,6 +1563,7 @@ function drawBoard(){
  else if(plan)info=`Board fits your ${plan.P.w} × ${plan.P.h} mm bed in one piece.`;
  $('#tileinfo').textContent=info;
  c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle=getComputedStyle(document.body).color;c.font='13px Inter,sans-serif';c.textAlign='left';c.textBaseline='alphabetic';c.fillText(`${B.w} × ${B.h} × ${B.t} mm`,bOff[0],ch-2);
+ drawRotHandle(c);placeSelCard();
 }
 function checkOverlap(){
  overlaps=new Set();if(!B||B.items.length<1){updWarn();return}
@@ -1520,12 +1581,12 @@ function updWarn(){const m=[];if(overlaps.size)m.push('Red pockets overlap and w
 function drawPocket(x,it){if(it.kind==='label'){x.save();x.translate(it.x,it.y);x.rotate(it.rot*Math.PI/180);x.font=labelFont(it);x.textAlign='center';x.textBaseline='middle';x.fillStyle='#000';x.fillText(it.text,0,0);x.restore();return}const p=itemPts(it);if(!p.length)return;x.beginPath();p.forEach((q,k)=>k?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));x.closePath();x.fillStyle='#000';x.fill();if(it.clr>0){x.lineJoin='round';x.lineWidth=it.clr*2;x.strokeStyle='#000';x.stroke()}}
 function bPt(e){const r=bcv.getBoundingClientRect();return[(e.clientX-r.left-bOff[0])/bScale,(e.clientY-r.top-bOff[1])/bScale]}
 let bdrag=null;
-bcv.addEventListener('pointerdown',e=>{if(!B)return;const[x,y]=bPt(e);let hit=-1;for(let i=B.items.length-1;i>=0;i--){const it=B.items[i],p=itemPts(it);if(inPoly(x,y,p)){hit=i;break}}
+bcv.addEventListener('pointerdown',e=>{if(!B)return;if(rotDown(e))return;const[x,y]=bPt(e);let hit=-1;for(let i=B.items.length-1;i>=0;i--){const it=B.items[i],p=itemPts(it);if(inPoly(x,y,p)){hit=i;break}}
  sel=hit;renderSel();if(hit>=0){bdrag={i:hit,sx:x,sy:y,ox:B.items[hit].x,oy:B.items[hit].y};bcv.setPointerCapture(e.pointerId)}drawBoard();bcv.focus()});
-bcv.addEventListener('pointermove',e=>{if(!bdrag)return;const[x,y]=bPt(e);const it=B.items[bdrag.i];moveItem(it,Math.round(bdrag.ox+x-bdrag.sx)-it.x,Math.round(bdrag.oy+y-bdrag.sy)-it.y);drawBoard()});
-const bEnd=()=>{if(bdrag){bdrag=null;boardChanged()}};bcv.addEventListener('pointerup',bEnd);bcv.addEventListener('pointercancel',bEnd);
+bcv.addEventListener('pointermove',e=>{if(rdrag){rotMove(e);return}if(!bdrag){rotHover(e);return}const[x,y]=bPt(e);const it=B.items[bdrag.i];moveItem(it,Math.round(bdrag.ox+x-bdrag.sx)-it.x,Math.round(bdrag.oy+y-bdrag.sy)-it.y);drawBoard()});
+const bEnd=()=>{if(rdrag){rdrag=null;boardChanged()}if(bdrag){bdrag=null;boardChanged()}};bcv.addEventListener('pointerup',bEnd);bcv.addEventListener('pointercancel',bEnd);
 bcv.tabIndex=0;
-bcv.addEventListener('keydown',e=>{if(sel<0)return;const it=B.items[sel],st=e.shiftKey?10:1;let h=true;
+bcv.addEventListener('keydown',e=>{if(sel<0)return;if(e.key==='Escape'){e.preventDefault();sel=-1;renderSel();drawBoard();return}const it=B.items[sel],st=e.shiftKey?10:1;let h=true;
  if(e.key==='ArrowLeft')moveItem(it,-st,0);else if(e.key==='ArrowRight')moveItem(it,st,0);else if(e.key==='ArrowUp')moveItem(it,0,-st);else if(e.key==='ArrowDown')moveItem(it,0,st);else if(e.key==='r'||e.key==='R')rotateItem(it,e.shiftKey?-90:90);else if(e.key==='['||e.key==='{')rotateItem(it,e.shiftKey?-15:-1);else if(e.key===']'||e.key==='}')rotateItem(it,e.shiftKey?15:1);else if(e.key==='Delete'||e.key==='Backspace')removeSel();else h=false;
  if(h){e.preventDefault();renderSel();boardChanged()}});
 function removeSel(){const it=B.items[sel];if(!it)return;B.items=B.items.filter(o=>o!==it&&!(it.id&&o.att===it.id));sel=-1}
@@ -1556,12 +1617,90 @@ $('#toollabel').onclick=()=>addLabel();$('#toolhole').onclick=addHole;
 $('#dup').onclick=()=>{const c={...selIt(),id:nid(),att:null};B.items.push(c);sel=B.items.length-1;placeFree(c);renderSel();boardChanged()};
 $('#del').onclick=()=>{removeSel();renderSel();boardChanged()};
 
+/* ---------- board view: board stays in view, the selected item is edited beside it ---------- */
+// Two layouts for the Board tab, picked in the stage bar and kept in the settings:
+//  board view (default): the board column stays on screen while the left column scrolls,
+//   the selected item's settings float next to it on the board (a bottom sheet on phones),
+//   and a round handle above it turns it.
+//  classic: the original layout, settings at the bottom of the left column.
+const boardView=()=>S.prefs.boardLayout!=='classic';
+function applyBoardLayout(){
+ const bv=boardView(),card=$('#selcard');
+ $('#tab-board').classList.toggle('bview',bv);
+ $('#lyboard').setAttribute('aria-pressed',bv);$('#lyclassic').setAttribute('aria-pressed',!bv);
+ if(bv){if(card.parentNode!==$('#bstage'))$('#bstage').append(card)}
+ else if(card.parentNode!==$('#bside')){$('#bside').append(card);card.style.left=card.style.top=''}
+ drawBoard();
+}
+function setBoardLayout(v){S.prefs.boardLayout=v;savePrefs();applyBoardLayout()}
+$('#lyboard').onclick=()=>setBoardLayout('board');
+$('#lyclassic').onclick=()=>setBoardLayout('classic');
+$('#selx').onclick=()=>{sel=-1;renderSel();drawBoard();bcv.focus()};
+
+// Distance from the item's centre to its farthest point (with clearance), the same at any angle,
+// so the panel and the handle don't jump while the item turns.
+function selReach(it){const p=itemPts(it);let r=0;for(const[x,y]of p)r=Math.max(r,Math.hypot(x-it.x,y-it.y));return r+(it.clr||0)}
+const narrowView=()=>!!window.matchMedia&&matchMedia('(max-width:860px)').matches;
+let sheetFor=null;
+function placeSelCard(){
+ const card=$('#selcard'),it=B&&B.items[sel];
+ if(!boardView()||!it||narrowView()){card.style.left=card.style.top='';
+  // phones: the settings are a sheet along the bottom, so scroll a newly selected item into the space above it
+  if(bdrag||rdrag)return;
+  if(boardView()&&it&&it!==sheetFor)requestAnimationFrame(()=>{const r=bcv.getBoundingClientRect(),y=r.top+bOff[1]+it.y*bScale,top=innerHeight-card.offsetHeight;
+   if(y>top-40||y<0)scrollBy({top:y-Math.max(60,top/2),behavior:'smooth'})});
+  sheetFor=it||null;return}
+ sheetFor=null;
+ const st=$('#bstage'),W=st.clientWidth,H=bcv.clientHeight,cw=card.offsetWidth||290,chh=card.offsetHeight||300,gap=14;
+ const r=selReach(it)*bScale,cx=bOff[0]+it.x*bScale,cy=bOff[1]+it.y*bScale;
+ let x=cx+r+gap;
+ if(x+cw>W-6){const lx=cx-r-gap-cw;x=lx>=6?lx:(W-cx>cx?W-cw-6:6)} // right side, else left, else the roomier edge
+ let y=cy-chh/2;y=Math.max(6,Math.min(y,Math.max(6,H-chh-6)));
+ card.style.left=Math.round(x)+'px';card.style.top=Math.round(y)+'px';
+}
+
+// Rotate handle: a round knob on a stalk above the selected item (in the item's own "up"
+// direction, so it turns with it). Drag it round the item's centre; Shift snaps to 15°.
+let rdrag=null;
+function handlePos(it){
+ if(!boardView()||!it)return null;
+ const a=it.rot*Math.PI/180,ux=Math.sin(a),uy=-Math.cos(a),p=itemPts(it),ext=d=>{let m=0;for(const[x,y]of p)m=Math.max(m,(x-it.x)*ux*d+(y-it.y)*uy*d);return m};
+ const off=20/bScale+(it.clr||0);
+ for(const d of[1,-1]){const L=ext(d)+off,hx=it.x+ux*d*L,hy=it.y+uy*d*L,px=bOff[0]+hx*bScale,py=bOff[1]+hy*bScale;
+  if(px>8&&py>8&&px<bcv.clientWidth-8&&py<bcv.clientHeight-8||d===-1)return{x:hx,y:hy,bx:it.x+ux*d*(ext(d)+(it.clr||0)),by:it.y+uy*d*(ext(d)+(it.clr||0))}}
+}
+function drawRotHandle(c){
+ const it=B.items[sel],h=handlePos(it);if(!h)return;
+ const dpr=window.devicePixelRatio||1,P=(x,y)=>[bOff[0]+x*bScale,bOff[1]+y*bScale],[hx,hy]=P(h.x,h.y),[sx,sy]=P(h.bx,h.by);
+ c.setTransform(dpr,0,0,dpr,0,0);c.strokeStyle='#0b0b0b';c.lineWidth=1.5;c.beginPath();c.moveTo(sx,sy);c.lineTo(hx,hy);c.stroke();
+ c.beginPath();c.arc(hx,hy,8,0,Math.PI*2);c.fillStyle=rdrag?'#0b0b0b':'#b8f5d0';c.fill();c.stroke();
+ // a little turning arrow on the knob
+ c.strokeStyle=rdrag?'#b8f5d0':'#0b0b0b';c.lineWidth=1.4;c.beginPath();c.arc(hx,hy,4,-Math.PI*0.9,Math.PI*0.5);c.stroke();
+ if(rdrag){const r=norm180(it.rot);c.font='600 13px Inter,sans-serif';c.textAlign='center';c.textBaseline='bottom';const t=(Math.round(r*10)/10)+'°',w=c.measureText(t).width+10;
+  c.fillStyle='#0b0b0b';c.fillRect(hx-w/2,hy-34,w,20);c.fillStyle='#b8f5d0';c.fillText(t,hx,hy-17)}
+}
+function onHandle(e){const it=B&&B.items[sel],h=handlePos(it);if(!h)return false;const r=bcv.getBoundingClientRect();
+ const d=Math.hypot(e.clientX-r.left-(bOff[0]+h.x*bScale),e.clientY-r.top-(bOff[1]+h.y*bScale));return d<=(e.pointerType==='touch'?22:13)}
+function rotDown(e){if(!onHandle(e))return false;const it=B.items[sel],[x,y]=bPt(e);
+ rdrag={a0:Math.atan2(y-it.y,x-it.x),r0:it.rot};bcv.setPointerCapture(e.pointerId);e.preventDefault();drawBoard();return true}
+function rotMove(e){const it=B.items[sel];if(!it){rdrag=null;return}const[x,y]=bPt(e);
+ let t=rdrag.r0+(Math.atan2(y-it.y,x-it.x)-rdrag.a0)*180/Math.PI;t=e.shiftKey?Math.round(t/15)*15:Math.round(t);
+ const da=norm180(t-it.rot);if(da){rotateItem(it,da);renderSel()}drawBoard()}
+function rotHover(e){bcv.style.cursor=onHandle(e)?'grab':''}
+
+if(window.ResizeObserver){let rw=0;new ResizeObserver(()=>{const w=$('#bstage').clientWidth;if(w!==rw){rw=w;drawBoard()}}).observe($('#bstage'))}
+window.addEventListener('resize',()=>placeSelCard());
+applyBoardLayout();
+// A tap that selects an item opens the settings sheet under the finger on phones; stop the
+// browser's follow-up click from landing on the sheet (the canvas uses pointer events only).
+bcv.addEventListener('touchstart',e=>{if(e.touches.length===1)e.preventDefault()},{passive:false});
 /* ---------- solid model ---------- */
 function regionRings(items,res,w,h){ // returns rings in mm (y-down) with isOuter flags
  const oc=document.createElement('canvas');oc.width=w;oc.height=h;const x=oc.getContext('2d',{willReadFrequently:true});
  x.setTransform(res,0,0,res,res,res);x.save();x.beginPath();x.rect(0.6,0.6,B.w-1.2,B.h-1.2);x.clip();for(const it of items)drawPocket(x,it);x.restore();
- const d=x.getImageData(0,0,w,h).data,m=new Uint8Array(w*h);for(let i=0;i<w*h;i++)m[i]=d[i*4+3]>127?1:0;
- return traceRings(m,w,h).map(r=>{const outer=area(r)>0;const s=simplifyRing(r,0.5).map(([px,py])=>[(px-1)/res,(py-1)/res]);return{pts:s,outer}}).filter(r=>r.pts.length>=3&&Math.abs(area(r.pts))>0.05);
+ const d=x.getImageData(0,0,w,h).data,m=new Uint8Array(w*h),cov=new Uint8Array(w*h);for(let i=0;i<w*h;i++){cov[i]=d[i*4+3];m[i]=cov[i]>127?1:0}
+ const off=coverageOff(cov,w,h);
+ return traceRings(m,w,h).map(r=>{const outer=area(r)>0;const s=smoothRing(r,off,0.5,0.3).map(([px,py])=>[(px-1)/res,(py-1)/res]);return{pts:s,outer}}).filter(r=>r.pts.length>=3&&Math.abs(area(r.pts))>0.05);
 }
 function groupPolys(rings){ // rings: {pts,outer}; returns [{outer, holes:[]}]
  const outers=rings.filter(r=>r.outer).map(r=>({outer:r.pts,a:Math.abs(area(r.pts)),holes:[]}));
@@ -1615,15 +1754,15 @@ function tileShape(plan,i,j){ // returns {x0,y0,x1,y1, draw(ctx)} in board mm
   draw(x){x.fillStyle='#000';x.fillRect(x0,y0,x1-x0,y1-y0);for(const t of male)poly(x,tabPoly(t,L,head,neck,-g,-g-0.5));
    x.save();x.globalCompositeOperation='destination-out';for(const t of fem)poly(x,tabPoly(t,L,head,neck,g,-1));x.restore()}};
 }
-function zoneMap(levels,res,w,h,ox,oy,tile){
+function zoneMap(levels,res,w,h,ox,oy,tile,cov){ // cov, if given, gets the antialiased alpha of the board (cov[0]) and of each level (cov[k]) for subpixel edges
  const z=new Uint8Array(w*h).fill(OUT),oc=document.createElement('canvas');oc.width=w;oc.height=h;const x=oc.getContext('2d',{willReadFrequently:true});
- x.setTransform(res,0,0,res,-ox*res,-oy*res);tile.draw(x);let px=x.getImageData(0,0,w,h).data;const m=new Uint8Array(w*h);for(let k=0;k<w*h;k++)if(px[k*4+3]>127){m[k]=1;z[k]=0}
+ x.setTransform(res,0,0,res,-ox*res,-oy*res);tile.draw(x);let px=x.getImageData(0,0,w,h).data;const m=new Uint8Array(w*h);const keep=a=>{if(!cov)return;const c=new Uint8Array(w*h);for(let k=0;k<w*h;k++)c[k]=a[k*4+3];cov.push(c)};keep(px);for(let k=0;k<w*h;k++)if(px[k*4+3]>127){m[k]=1;z[k]=0}
  levels.forEach((d,i)=>{x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,w,h);x.setTransform(res,0,0,res,-ox*res,-oy*res);
-  for(const it of B.items)if(clampD(it)>=d)drawPocket(x,it);px=x.getImageData(0,0,w,h).data;for(let k=0;k<w*h;k++)if(m[k]&&px[k*4+3]>127)z[k]=i+1});
+  for(const it of B.items)if(clampD(it)>=d)drawPocket(x,it);px=x.getImageData(0,0,w,h).data;keep(px);for(let k=0;k<w*h;k++)if(m[k]&&px[k*4+3]>127)z[k]=i+1});
  return z;
 }
 /* planar map of zone boundaries: chains between junctions, shared by faces and walls so the mesh is watertight */
-function zoneChains(z,w,h){
+function zoneChains(z,w,h,cov){ // cov: from zoneMap; without it the chains follow pixel edges
  const W=w+1,N=W*(h+1),deg=new Uint8Array(N),E=[];// edge: a,b vertices, own zone (pixel on the clockwise side), other zone
  const zz=(x,y)=>x<0||y<0||x>=w||y>=h?OUT:z[y*w+x];
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=z[y*w+x],v=y*W+x;
@@ -1638,13 +1777,14 @@ function zoneChains(z,w,h){
  for(let i=0;i<F.length;i++){if(used[i]||deg[F[i][0]]===2)continue;chains.push({es:walk(i),closed:false})}
  for(let i=0;i<F.length;i++){if(used[i])continue;chains.push({es:walk(i),closed:true})}
  return chains.map(c=>{const es=c.es.map(j=>F[j]),own=es[0][2],oth=es[0][3];
-  const mids=es.map(e=>{const a=vx(e[0]),b=vx(e[1]);return[(a[0]+b[0])/2,(a[1]+b[1])/2]});
-  let pts;
-  if(c.closed&&es[es.length-1][1]===es[0][0]){const n=mids.length;const sm=mids.map((p,i)=>{const a=mids[(i-1+n)%n],b=mids[(i+1)%n];return[(a[0]+2*p[0]+b[0])/4,(a[1]+2*p[1]+b[1])/4]});
-   if(n<8)pts=sm;else{let far=0,fd=-1;sm.forEach((p,i)=>{const d=(p[0]-sm[0][0])**2+(p[1]-sm[0][1])**2;if(d>fd){fd=d;far=i}});const A=rdp(sm.slice(0,far+1),0.5),Bp=rdp(sm.slice(far).concat([sm[0]]),0.5);pts=A.slice(0,-1).concat(Bp.slice(0,-1))}
-   return{pts,closed:true,own,oth,v0:-1,v1:-1}}
-  const raw=[vx(es[0][0])].concat(mids,[vx(es[es.length-1][1])]);const sm=raw.map((p,i)=>i===0||i===raw.length-1?p:[(raw[i-1][0]+2*p[0]+raw[i+1][0])/4,(raw[i-1][1]+2*p[1]+raw[i+1][1])/4]);
-  return{pts:rdp(sm,0.5),closed:false,own,oth,v0:es[0][0],v1:es[es.length-1][1],d0:dirOf(es[0]),d1:dirOf(es[es.length-1])}});
+  // where the boundary really crosses each pixel edge: the board's own edge (own is outside) comes from the board's
+  // coverage, seen from the board side; any other edge from the coverage of the deeper level
+  const off=!cov?null:own===OUT?(()=>{const o=coverageOff(cov[0],w,h);return(a,b)=>-o(b,a)})():coverageOff(cov[own],w,h);
+  const mids=crackPoints(es.map(e=>vx(e[0])).concat([vx(es[es.length-1][1])]),off).slice(0,es.length);
+  if(c.closed&&es[es.length-1][1]===es[0][0]){const n=mids.length;const sm=smoothPath(mids,1,true);
+   return{pts:n<8?sm:rdpRing(sm,0.25),closed:true,own,oth,v0:-1,v1:-1}}
+  const raw=[vx(es[0][0])].concat(mids,[vx(es[es.length-1][1])]),sm=smoothPath(raw,1,false);
+  return{pts:rdp(sm,0.25),closed:false,own,oth,v0:es[0][0],v1:es[es.length-1][1],d0:dirOf(es[0]),d1:dirOf(es[es.length-1])}});
 }
 function zoneRings(chains,Z){ // rings with zone set Z on the clockwise (y-down positive-area) side
  const inZ=typeof Z==='function'?Z:(k=>k===Z);const rings=[],open=[];
@@ -1662,7 +1802,7 @@ function buildModel(tile){
  if(!tile)tile={x0:0,y0:0,x1:B.w,y1:B.h,draw:x=>{x.fillStyle='#000';x.fillRect(0,0,B.w,B.h)}};
  const ox=tile.x0-2,oy=tile.y0-2,ew=tile.x1-tile.x0+4,eh=tile.y1-tile.y0+4;
  const res=Math.min(6,2600/Math.max(ew,eh)),w=Math.ceil(ew*res),h=Math.ceil(eh*res);
- const z=zoneMap(levels,res,w,h,ox,oy,tile),chains=zoneChains(z,w,h);
+ const cov=[],z=zoneMap(levels,res,w,h,ox,oy,tile,cov),chains=zoneChains(z,w,h,cov);
  const mm=p=>[p[0]/res+ox,p[1]/res+oy];
  chains.forEach(c=>c.pts=c.pts.map(mm));
  const depth=k=>k?levels[k-1]:0;
@@ -1729,7 +1869,7 @@ function render3d(){if(!three)return;const el=$('#view3d'),w=el.clientWidth,h=el
 $('#pv3d').onclick=()=>{if(!B.items.length){toast('Add some tools first');return}const r=buildTiles();const n=r.tiles.reduce((a,t)=>a+t.m.tris.length/3,0);$('#exinfo').textContent=(r.tiles.length>1?r.tiles.length+' pieces · ':'')+n.toLocaleString()+' triangles';show3dTiles(r)};
 function show3dTiles(r){const gap=r.tiles.length>1?8:0,all=[];for(const t of r.tiles){const dx=t.i*gap,dy=-t.j*gap;for(const v of t.m.tris)all.push([v[0]+dx,v[1]+dy,v[2]])}show3d({tris:all})}
 
-window.__tbm={buildTiles,tilePlan,select:i=>{sel=i;renderSel();drawBoard()},C,S,get B(){return B},buildModel,warp,processFlat,findCorners,traceRings};
+window.__tbm={buildTiles,tilePlan,view:()=>({scale:bScale,off:bOff,handle:handlePos(B&&B.items[sel])}),select:i=>{sel=i;renderSel();drawBoard()},C,S,get B(){return B},buildModel,warp,processFlat,findCorners,traceRings};
 initStore();
 }
 </script>

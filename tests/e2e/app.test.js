@@ -190,3 +190,43 @@ test('installable app: works offline after the first visit', async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('board view: the selected tool is edited beside it, turned by its handle, and Classic puts the settings back', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  await captureTools(page);
+  await page.click('nav button[data-tab=board]');
+  await page.click('#addlist button');
+  // new layout by default: the settings float in the board stage, beside the tool
+  assert.equal(await page.evaluate(() => document.querySelector('#selcard').parentNode.id), 'bstage');
+  assert.equal(await page.isVisible('#selcard'), true);
+  const box = await page.locator('#bcv').boundingBox();
+  const at = await page.evaluate(() => { const T = window.__tbm, v = T.view(), it = T.B.items[0]; return { v, x: v.off[0] + it.x * v.scale, y: v.off[1] + it.y * v.scale }; });
+  const card = await page.locator('#selcard').boundingBox();
+  assert.ok(card.x > box.x + at.x || card.x + card.width < box.x + at.x, 'panel sits to one side of the tool');
+  // depth from the panel
+  await page.fill('#sdep', '9');
+  await page.dispatchEvent('#sdep', 'change');
+  assert.equal(await page.evaluate(() => window.__tbm.B.items[0].depth), 9);
+  // drag the handle a quarter turn round the tool's centre
+  const h = at.v.handle, hx = box.x + at.v.off[0] + h.x * at.v.scale, hy = box.y + at.v.off[1] + h.y * at.v.scale;
+  const r0 = await page.evaluate(() => window.__tbm.B.items[0].rot);
+  const cx = box.x + at.x, cy = box.y + at.y, rr = Math.hypot(hx - cx, hy - cy), a0 = Math.atan2(hy - cy, hx - cx);
+  await page.mouse.move(hx, hy); await page.mouse.down();
+  for (let k = 1; k <= 6; k++) { const a = a0 + k / 6 * Math.PI / 2; await page.mouse.move(cx + rr * Math.cos(a), cy + rr * Math.sin(a)); }
+  await page.mouse.up();
+  const turned = await page.evaluate(() => window.__tbm.B.items[0].rot);
+  assert.ok(Math.abs(((turned - r0 - 90) % 360 + 540) % 360 - 180) <= 2, `turned ${turned - r0}°`);
+  assert.equal(+await page.inputValue('#srot'), Math.round(((turned + 180) % 360 + 360) % 360 - 180));
+  // Esc deselects
+  await page.focus('#bcv'); await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#selcard'), false);
+  // Classic layout: settings back at the bottom of the left column, and remembered
+  await page.click('#lyclassic');
+  assert.equal(await page.evaluate(() => document.querySelector('#selcard').parentNode.id), 'bside');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('tbm.prefs') || '{}').boardLayout === 'classic');
+  await page.reload();
+  await page.click('nav button[data-tab=board]');
+  assert.equal(await page.evaluate(() => document.querySelector('#tab-board').classList.contains('bview')), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

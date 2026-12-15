@@ -2,8 +2,9 @@
 function regionRings(items,res,w,h){ // returns rings in mm (y-down) with isOuter flags
  const oc=document.createElement('canvas');oc.width=w;oc.height=h;const x=oc.getContext('2d',{willReadFrequently:true});
  x.setTransform(res,0,0,res,res,res);x.save();x.beginPath();x.rect(0.6,0.6,B.w-1.2,B.h-1.2);x.clip();for(const it of items)drawPocket(x,it);x.restore();
- const d=x.getImageData(0,0,w,h).data,m=new Uint8Array(w*h);for(let i=0;i<w*h;i++)m[i]=d[i*4+3]>127?1:0;
- return traceRings(m,w,h).map(r=>{const outer=area(r)>0;const s=simplifyRing(r,0.5).map(([px,py])=>[(px-1)/res,(py-1)/res]);return{pts:s,outer}}).filter(r=>r.pts.length>=3&&Math.abs(area(r.pts))>0.05);
+ const d=x.getImageData(0,0,w,h).data,m=new Uint8Array(w*h),cov=new Uint8Array(w*h);for(let i=0;i<w*h;i++){cov[i]=d[i*4+3];m[i]=cov[i]>127?1:0}
+ const off=coverageOff(cov,w,h);
+ return traceRings(m,w,h).map(r=>{const outer=area(r)>0;const s=smoothRing(r,off,0.5,0.3).map(([px,py])=>[(px-1)/res,(py-1)/res]);return{pts:s,outer}}).filter(r=>r.pts.length>=3&&Math.abs(area(r.pts))>0.05);
 }
 function groupPolys(rings){ // rings: {pts,outer}; returns [{outer, holes:[]}]
  const outers=rings.filter(r=>r.outer).map(r=>({outer:r.pts,a:Math.abs(area(r.pts)),holes:[]}));
