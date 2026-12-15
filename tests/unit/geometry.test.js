@@ -6,7 +6,8 @@ const { close } = require('../helpers/fixtures');
 
 const { api: g } = load({
   modules: ['core', 'geometry'],
-  names: ['otsu', 'otsu3', 'feret', 'solve', 'homography', 'hullOf', 'area', 'inPoly', 'boxMean', 'traceRings', 'rdp', 'simplifyRing'],
+  names: ['otsu', 'otsu3', 'feret', 'solve', 'homography', 'hullOf', 'area', 'inPoly', 'boxMean', 'traceRings', 'rdp', 'rdpRing',
+    'crackPoints', 'greyOff', 'coverageOff', 'resamplePath', 'smoothPath', 'smoothRing'],
 });
 
 test('otsu splits a two-peaked histogram between the peaks', () => {
@@ -78,11 +79,70 @@ test('rdp keeps the ends and corners of a polyline', () => {
   assert.ok(r.length <= 3);
 });
 
-test('simplifyRing reduces a traced square (corners slightly rounded) to a few points with the same area', () => {
+test('smoothRing reduces a traced square (corners slightly rounded) to a few points with the same area', () => {
   const w = 62, h = 62, m = new Uint8Array(w * h);
   for (let y = 1; y < 61; y++) for (let x = 1; x < 61; x++) m[y * w + x] = 1;
   const [ring] = g.traceRings(m, w, h);
-  const s = g.simplifyRing(ring, 0.6);
+  const s = g.smoothRing(ring, null, 0.5, 0.6);
   assert.ok(s.length < ring.length / 4, `${s.length} of ${ring.length}`);
   assert.ok(Math.abs(Math.abs(g.area(s)) - 3600) < 3600 * 0.02, `area ${g.area(s)}`);
+});
+
+// an antialiased disc: alpha 0–255 from 8 × 8 samples per pixel, like a canvas fill
+function discCoverage(w, h, cx, cy, r) {
+  const cov = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let k = 0;
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) if (Math.hypot(x + (i + 0.5) / 8 - cx, y + (j + 0.5) / 8 - cy) < r) k++;
+    cov[y * w + x] = Math.round(k / 64 * 255);
+  }
+  return cov;
+}
+const radial = (pts, cx, cy, r) => pts.map(p => Math.hypot(p[0] - cx, p[1] - cy) - r);
+
+test('crackPoints with coverageOff puts a traced disc on its true edge, not on the pixel staircase', () => {
+  const w = 60, h = 60, cx = 30.3, cy = 29.6, r = 20, cov = discCoverage(w, h, cx, cy, r);
+  const m = Uint8Array.from(cov, a => (a > 127 ? 1 : 0));
+  const [ring] = g.traceRings(m, w, h);
+  const mids = radial(g.crackPoints(ring), cx, cy, r), sub = radial(g.crackPoints(ring, g.coverageOff(cov, w, h)), cx, cy, r);
+  const worst = e => Math.max(...e.map(Math.abs));
+  assert.ok(worst(mids) > 0.3, `pixel-edge midpoints are off by up to ${worst(mids)} px`);
+  assert.ok(worst(sub) < 0.06, `subpixel points are off by at most ${worst(sub)} px`);
+});
+
+test('greyOff finds where a soft dark disc crosses the threshold', () => {
+  const w = 60, h = 60, cx = 29.7, cy = 30.2, r = 18;
+  // brightness rises from 0.2 inside to 1 outside over 3 px around the edge; thr 0.6 is the edge itself
+  const f = (x, y) => { const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) - r; return Math.max(0.2, Math.min(1, 0.6 + d * 0.8 / 3)); };
+  const m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = f(x, y) < 0.6 ? 1 : 0;
+  const [ring] = g.traceRings(m, w, h);
+  const e = radial(g.crackPoints(ring, g.greyOff(f, 0.6)), cx, cy, r);
+  assert.ok(Math.max(...e.map(Math.abs)) < 0.05, `off by up to ${Math.max(...e.map(Math.abs))} px`);
+});
+
+test('smoothPath irons out wiggles without shrinking a circle, and an open path keeps its ends', () => {
+  const n = 400, r = 30, noisy = [];
+  for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI, q = r + 0.3 * (i % 2 ? 1 : -1); noisy.push([q * Math.cos(a), q * Math.sin(a)]); }
+  const sm = g.smoothPath(noisy, 4, true), e = radial(sm, 0, 0, r);
+  assert.ok(Math.max(...e.map(Math.abs)) < 0.01, `still off by ${Math.max(...e.map(Math.abs))}`);
+  assert.ok(Math.abs(e.reduce((a, b) => a + b, 0) / n) < 0.002, 'the same size');
+  const open = [[0, 0], [1, 0.3], [2, -0.3], [3, 0.3], [4, -0.3], [5, 0.3], [6, 0]];
+  const o = g.smoothPath(open, 1.5, false);
+  assert.ok(Math.hypot(o[0][0], o[0][1]) < 1e-9 && Math.hypot(o[o.length - 1][0] - 6, o[o.length - 1][1]) < 1e-9, JSON.stringify(o));
+  assert.ok(Math.max(...o.map(p => Math.abs(p[1]))) < 0.15);
+});
+
+test('smoothRing keeps a traced disc the same size and leaves a clean outline', () => {
+  const w = 60, h = 60, cx = 30.3, cy = 29.6, r = 20, cov = discCoverage(w, h, cx, cy, r);
+  const m = Uint8Array.from(cov, a => (a > 127 ? 1 : 0));
+  const [ring] = g.traceRings(m, w, h);
+  // (simplifying cuts corners off a curve by up to tol, so keep tol small here to see the smoothing alone)
+  const fine = g.smoothRing(ring, g.coverageOff(cov, w, h), 1, 0.01);
+  assert.ok(Math.abs(Math.abs(g.area(fine)) / (Math.PI * r * r) - 1) < 0.002, `area ${g.area(fine)}`);
+  const s = g.smoothRing(ring, g.coverageOff(cov, w, h), 1, 0.15);
+  assert.ok(s.length < ring.length / 2, `${s.length} points`);
+  // every corner turns the same way: no back-and-forth steps
+  const turns = s.map((p, i) => { const a = s[(i + s.length - 1) % s.length], b = s[(i + 1) % s.length]; return (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]); });
+  assert.ok(turns.every(t => t > 0) || turns.every(t => t < 0));
 });

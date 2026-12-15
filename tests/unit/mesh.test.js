@@ -38,3 +38,22 @@ test('pockets that touch make chains that meet at junctions and still close into
   assert.equal(both.length, 1);
   assert.ok(Math.abs(Math.abs(api.area(both[0])) - 200) < 15, String(api.area(both[0])));
 });
+
+test('with the antialiased coverage, a slanted pocket edge comes out straight instead of stepped', () => {
+  // board covers everything; level 1 is the half-plane below a line at 10° (fully covered pixels inside)
+  const w = 60, h = 40, a = 10 * Math.PI / 180, y0 = 18.3, edge = x => y0 + Math.tan(a) * x;
+  const tileCov = new Uint8Array(w * h), lev = new Uint8Array(w * h), z = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const inB = x >= 2 && y >= 2 && x < w - 2 && y < h - 2; tileCov[y * w + x] = inB ? 255 : 0;
+    let k = 0; for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) if (y + (j + 0.5) / 8 > edge(x + (i + 0.5) / 8)) k++;
+    lev[y * w + x] = Math.round(k / 64 * 255);
+    z[y * w + x] = !inB ? api.OUT : lev[y * w + x] > 127 ? 1 : 0;
+  }
+  // points every 0.1 px along each chain, so a straight run kept as one long segment is checked too
+  const dense = pts => pts.slice(1).flatMap((q, i) => { const p = pts[i]; return Array.from({ length: 10 }, (_, k) => [p[0] + (q[0] - p[0]) * k / 10, p[1] + (q[1] - p[1]) * k / 10]); });
+  const dist = (chains) => chains.flatMap(c => (c.own === 1 || c.oth === 1) ? dense(c.pts).filter(p => p[0] > 6 && p[0] < w - 6 && p[1] > 4 && p[1] < h - 4).map(p => Math.abs((p[1] - edge(p[0])) * Math.cos(a))) : []);
+  const stepped = dist(api.zoneChains(z, w, h)), smooth = dist(api.zoneChains(z, w, h, [tileCov, lev]));
+  assert.ok(smooth.length > 0);
+  assert.ok(Math.max(...smooth) < 0.06, `off the line by up to ${Math.max(...smooth)} px`);
+  assert.ok(Math.max(...stepped) > Math.max(...smooth) * 2, `without coverage: ${Math.max(...stepped)}`);
+});

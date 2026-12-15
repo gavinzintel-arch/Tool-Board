@@ -200,6 +200,9 @@ code{overflow-wrap:anywhere}
     <p class="hint">Green is what counts as tool, orange is what was ignored as shadow. If a shadow still sneaks in, slide the cut-off left until the orange covers it.</p>
     <label for="smooth">Edge smoothing <span id="smoothv"></span></label>
     <input type="range" id="smooth" min="0" max="2" step="0.1" value="0.5">
+    <label for="curve">Outline smoothness <span id="curvev"></span></label>
+    <input type="range" id="curve" min="0" max="1.5" step="0.05" value="0.5">
+    <p class="hint">Edge smoothing fills in small nicks in what counts as tool. Outline smoothness smooths the traced line itself, so pocket walls come out smooth instead of stepped; it doesn't make the outline bigger or smaller, but high values round off sharp corners.</p>
     <label for="margin">Ignore border <span id="marginv"></span></label>
     <input type="range" id="margin" min="0" max="20" step="0.5" value="4">
     <label for="minarea">Smallest part <span id="minareav"></span></label>
@@ -520,16 +523,41 @@ function traceRings(m,w,h){
  return rings;
 }
 function rdp(pts,tol){const n=pts.length;if(n<3)return pts.slice();const keep=new Uint8Array(n);keep[0]=keep[n-1]=1;const st=[[0,n-1]];while(st.length){const[a,b]=st.pop();const[ax,ay]=pts[a],[bx,by]=pts[b];const dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy)||1e-9;let md=-1,mi=-1;for(let i=a+1;i<b;i++){const d=Math.abs((pts[i][0]-ax)*dy-(pts[i][1]-ay)*dx)/L;if(d>md){md=d;mi=i}}if(md>tol){keep[mi]=1;st.push([a,mi],[mi,b])}}return pts.filter((_,i)=>keep[i])}
-function simplifyRing(ring,tol){ // midpoints of crack edges, then closed RDP
- const n=ring.length,mid=new Array(n);for(let i=0;i<n;i++){const a=ring[i],b=ring[(i+1)%n];mid[i]=[(a[0]+b[0])/2,(a[1]+b[1])/2]}
- // light smoothing pass
- const sm=mid.map((p,i)=>{const a=mid[(i-1+n)%n],c=mid[(i+1)%n];return[(a[0]+2*p[0]+c[0])/4,(a[1]+2*p[1]+c[1])/4]});
- let far=0,fd=-1;for(let i=0;i<n;i++){const d=(sm[i][0]-sm[0][0])**2+(sm[i][1]-sm[0][1])**2;if(d>fd){fd=d;far=i}}
- if(n<8)return sm;
- const A=rdp(sm.slice(0,far+1),tol),B=rdp(sm.slice(far).concat([sm[0]]),tol);
+function rdpRing(pts,tol){ // RDP on a closed ring: split at the point farthest from the first, simplify both halves
+ const n=pts.length;if(n<8)return pts.slice();let far=0,fd=-1;for(let i=0;i<n;i++){const d=(pts[i][0]-pts[0][0])**2+(pts[i][1]-pts[0][1])**2;if(d>fd){fd=d;far=i}}
+ const A=rdp(pts.slice(0,far+1),tol),B=rdp(pts.slice(far).concat([pts[0]]),tol);
  return A.slice(0,-1).concat(B.slice(0,-1));
 }
-
+/* ---------- subpixel, smooth outlines ----------
+ A traced ring follows pixel edges, so on its own it is a staircase. crackPoints puts one point on each pixel
+ edge where the real boundary crosses it (between the centres of the pixel inside and the one outside), which
+ removes the staircase without moving the outline. smoothPath then evens out what noise is left. */
+// crack edge a→b (pixel corners, y-down, inside on the right as traceRings makes them): the pixel inside, and the unit step to the pixel outside
+const crackSides=(a,b)=>{const ux=b[1]-a[1],uy=a[0]-b[0];return{ix:Math.floor((a[0]+b[0]-ux)/2),iy:Math.floor((a[1]+b[1]-uy)/2),ux,uy}};
+// off(a,b): how far (pixels, at most ½) the boundary lies outside the crack edge's midpoint
+function crackPoints(ring,off){const n=ring.length,out=new Array(n);for(let i=0;i<n;i++){const a=ring[i],b=ring[(i+1)%n],ux=b[1]-a[1],uy=a[0]-b[0],s=off?off(a,b):0;out[i]=[(a[0]+b[0])/2+ux*s,(a[1]+b[1])/2+uy*s]}return out}
+// boundary offset from a grey image: where the brightness, interpolated between the two pixel centres, crosses thr (dark = inside)
+function greyOff(f,thr){return(a,b)=>{const{ix,iy,ux,uy}=crackSides(a,b),fi=f(ix,iy),fo=f(ix+ux,iy+uy);if(!(fi<thr&&fo>=thr))return 0;return Math.max(-0.5,Math.min(0.5,(thr-fi)/(fo-fi)-0.5))}}
+// boundary offset from an antialiased fill (alpha 0–255, inside where alpha > 127): the coverage of the four pixels across the edge adds up to where the edge is
+function coverageOff(cov,w,h){const c=(x,y)=>x<0||y<0||x>=w||y>=h?0:cov[y*w+x]/255;
+ return(a,b)=>{const{ix,iy,ux,uy}=crackSides(a,b);return Math.max(-0.5,Math.min(0.5,c(ix-ux,iy-uy)+c(ix,iy)+c(ix+ux,iy+uy)+c(ix+2*ux,iy+2*uy)-2))}}
+// evenly spaced points along a path, about `step` apart (closed: back to the start)
+function resamplePath(pts,step,closed){const n=pts.length;if(n<3)return pts.map(p=>p.slice());const P=closed?pts.concat([pts[0]]):pts,L=[0];
+ for(let i=1;i<P.length;i++)L.push(L[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));const tot=L[L.length-1];if(!(tot>0))return pts.map(p=>p.slice());
+ const m=Math.max(closed?8:2,Math.round(tot/step)),ds=tot/m,out=[];let j=0;
+ for(let k=0;k<(closed?m:m+1);k++){const s=Math.min(tot,k*ds);while(j<P.length-2&&L[j+1]<s)j++;const t=L[j+1]>L[j]?(s-L[j])/(L[j+1]-L[j]):0;out.push([P[j][0]+(P[j+1][0]-P[j][0])*t,P[j][1]+(P[j+1][1]-P[j][1])*t])}
+ return out}
+// Gaussian smoothing (sig in samples) applied as 2G − G·G ("twicing"): irons out small wiggles but leaves curves and
+// straight runs where they are, so the outline neither shrinks nor grows. An open path keeps its two end points.
+function smoothPath(pts,sig,closed){const n=pts.length;if(!(sig>0)||n<(closed?5:3))return pts.map(p=>p.slice());
+ const r=Math.max(1,Math.ceil(3*sig)),k=[];let ks=0;for(let i=-r;i<=r;i++){const v=Math.exp(-i*i/(2*sig*sig));k.push(v);ks+=v}
+ const at=(P,i)=>{if(closed)return P[((i%n)+n)%n];if(i<0){const q=P[Math.min(n-1,-i)];return[2*P[0][0]-q[0],2*P[0][1]-q[1]]}
+  if(i>=n){const q=P[Math.max(0,2*(n-1)-i)];return[2*P[n-1][0]-q[0],2*P[n-1][1]-q[1]]}return P[i]};
+ const G=P=>P.map((_,i)=>{let x=0,y=0;for(let j=-r;j<=r;j++){const q=at(P,i+j),v=k[j+r];x+=v*q[0];y+=v*q[1]}return[x/ks,y/ks]});
+ const g1=G(pts),g2=G(g1);return pts.map((_,i)=>[2*g1[i][0]-g2[i][0],2*g1[i][1]-g2[i][1]])}
+// a traced ring (pixel corners) to a smooth, simplified outline in pixels: subpixel points, resampled every ½ px,
+// smoothed with sig (pixels), then simplified to within tol pixels
+function smoothRing(ring,off,sig,tol){const p=resamplePath(crackPoints(ring,off),0.5,true);return rdpRing(smoothPath(p,sig/0.5,true),tol)}
 /* ---------- storage ---------- */
 const S={mode:'local',db:null,uid:null,shapes:[],boards:[],prefs:{}};
 const LS={get(k,d){try{const v=localStorage.getItem('tbm.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('tbm.'+k,JSON.stringify(v))}catch(e){}}};
@@ -938,11 +966,11 @@ function checkPlates(found,w,h){
 let shadowSet=false;
 const C={raw:null,lens:null,img:null,iw:0,ih:0,src:null,quad:null,view:'photo',flat:null,shapes:[],drag:-1};
 const cv=$('#cv'),ctx=cv.getContext('2d');
-const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
-function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
+const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,curve:+$('#curve').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
+function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#curvev').textContent=p.curve.toFixed(2)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
 labels();
 let procT;const reprocess=()=>{labels();clearTimeout(procT);procT=setTimeout(()=>{if(C.flat){processFlat();drawStage()}},120)};
-for(const id of['thr','smooth','margin','minarea'])$('#'+id).oninput=reprocess;
+for(const id of['thr','smooth','curve','margin','minarea'])$('#'+id).oninput=reprocess;
 $('#thr').addEventListener('change',()=>{S.prefs.manualThr=true});
 $('#autothr').addEventListener('click',()=>{S.prefs.manualThr=false});
 $('#clr').oninput=()=>{labels();drawStage();S.prefs.clr=+$('#clr').value;savePrefs()};
@@ -1072,7 +1100,9 @@ function processFlat(){
   for(let k=0;k<m.length;k++)m[k]=out[k]?0:1;
   const rings=traceRings(m,bw,bh);let best=null,ba=0;for(const r of rings){const a=area(r);if(a>ba){ba=a;best=r}}
   if(!best)continue;
-  const simp=simplifyRing(best,0.6);
+  // subpixel outline from the grey image, then smoothed by "Outline smoothness" without shrinking or growing it
+  const grey=(ix,iy)=>{const X=ix+x0-1,Y=iy+y0-1;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
+  const simp=smoothRing(best,greyOff(grey,p.thr),p.curve*res,0.15);
   const abs=simp.map(([x,y])=>[(x+x0-1)/res,(y+y0-1)/res]);
   found.push({abs,area:qt/res/res});
  }
@@ -1668,8 +1698,9 @@ bcv.addEventListener('touchstart',e=>{if(e.touches.length===1)e.preventDefault()
 function regionRings(items,res,w,h){ // returns rings in mm (y-down) with isOuter flags
  const oc=document.createElement('canvas');oc.width=w;oc.height=h;const x=oc.getContext('2d',{willReadFrequently:true});
  x.setTransform(res,0,0,res,res,res);x.save();x.beginPath();x.rect(0.6,0.6,B.w-1.2,B.h-1.2);x.clip();for(const it of items)drawPocket(x,it);x.restore();
- const d=x.getImageData(0,0,w,h).data,m=new Uint8Array(w*h);for(let i=0;i<w*h;i++)m[i]=d[i*4+3]>127?1:0;
- return traceRings(m,w,h).map(r=>{const outer=area(r)>0;const s=simplifyRing(r,0.5).map(([px,py])=>[(px-1)/res,(py-1)/res]);return{pts:s,outer}}).filter(r=>r.pts.length>=3&&Math.abs(area(r.pts))>0.05);
+ const d=x.getImageData(0,0,w,h).data,m=new Uint8Array(w*h),cov=new Uint8Array(w*h);for(let i=0;i<w*h;i++){cov[i]=d[i*4+3];m[i]=cov[i]>127?1:0}
+ const off=coverageOff(cov,w,h);
+ return traceRings(m,w,h).map(r=>{const outer=area(r)>0;const s=smoothRing(r,off,0.5,0.3).map(([px,py])=>[(px-1)/res,(py-1)/res]);return{pts:s,outer}}).filter(r=>r.pts.length>=3&&Math.abs(area(r.pts))>0.05);
 }
 function groupPolys(rings){ // rings: {pts,outer}; returns [{outer, holes:[]}]
  const outers=rings.filter(r=>r.outer).map(r=>({outer:r.pts,a:Math.abs(area(r.pts)),holes:[]}));
@@ -1723,15 +1754,15 @@ function tileShape(plan,i,j){ // returns {x0,y0,x1,y1, draw(ctx)} in board mm
   draw(x){x.fillStyle='#000';x.fillRect(x0,y0,x1-x0,y1-y0);for(const t of male)poly(x,tabPoly(t,L,head,neck,-g,-g-0.5));
    x.save();x.globalCompositeOperation='destination-out';for(const t of fem)poly(x,tabPoly(t,L,head,neck,g,-1));x.restore()}};
 }
-function zoneMap(levels,res,w,h,ox,oy,tile){
+function zoneMap(levels,res,w,h,ox,oy,tile,cov){ // cov, if given, gets the antialiased alpha of the board (cov[0]) and of each level (cov[k]) for subpixel edges
  const z=new Uint8Array(w*h).fill(OUT),oc=document.createElement('canvas');oc.width=w;oc.height=h;const x=oc.getContext('2d',{willReadFrequently:true});
- x.setTransform(res,0,0,res,-ox*res,-oy*res);tile.draw(x);let px=x.getImageData(0,0,w,h).data;const m=new Uint8Array(w*h);for(let k=0;k<w*h;k++)if(px[k*4+3]>127){m[k]=1;z[k]=0}
+ x.setTransform(res,0,0,res,-ox*res,-oy*res);tile.draw(x);let px=x.getImageData(0,0,w,h).data;const m=new Uint8Array(w*h);const keep=a=>{if(!cov)return;const c=new Uint8Array(w*h);for(let k=0;k<w*h;k++)c[k]=a[k*4+3];cov.push(c)};keep(px);for(let k=0;k<w*h;k++)if(px[k*4+3]>127){m[k]=1;z[k]=0}
  levels.forEach((d,i)=>{x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,w,h);x.setTransform(res,0,0,res,-ox*res,-oy*res);
-  for(const it of B.items)if(clampD(it)>=d)drawPocket(x,it);px=x.getImageData(0,0,w,h).data;for(let k=0;k<w*h;k++)if(m[k]&&px[k*4+3]>127)z[k]=i+1});
+  for(const it of B.items)if(clampD(it)>=d)drawPocket(x,it);px=x.getImageData(0,0,w,h).data;keep(px);for(let k=0;k<w*h;k++)if(m[k]&&px[k*4+3]>127)z[k]=i+1});
  return z;
 }
 /* planar map of zone boundaries: chains between junctions, shared by faces and walls so the mesh is watertight */
-function zoneChains(z,w,h){
+function zoneChains(z,w,h,cov){ // cov: from zoneMap; without it the chains follow pixel edges
  const W=w+1,N=W*(h+1),deg=new Uint8Array(N),E=[];// edge: a,b vertices, own zone (pixel on the clockwise side), other zone
  const zz=(x,y)=>x<0||y<0||x>=w||y>=h?OUT:z[y*w+x];
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=z[y*w+x],v=y*W+x;
@@ -1746,13 +1777,14 @@ function zoneChains(z,w,h){
  for(let i=0;i<F.length;i++){if(used[i]||deg[F[i][0]]===2)continue;chains.push({es:walk(i),closed:false})}
  for(let i=0;i<F.length;i++){if(used[i])continue;chains.push({es:walk(i),closed:true})}
  return chains.map(c=>{const es=c.es.map(j=>F[j]),own=es[0][2],oth=es[0][3];
-  const mids=es.map(e=>{const a=vx(e[0]),b=vx(e[1]);return[(a[0]+b[0])/2,(a[1]+b[1])/2]});
-  let pts;
-  if(c.closed&&es[es.length-1][1]===es[0][0]){const n=mids.length;const sm=mids.map((p,i)=>{const a=mids[(i-1+n)%n],b=mids[(i+1)%n];return[(a[0]+2*p[0]+b[0])/4,(a[1]+2*p[1]+b[1])/4]});
-   if(n<8)pts=sm;else{let far=0,fd=-1;sm.forEach((p,i)=>{const d=(p[0]-sm[0][0])**2+(p[1]-sm[0][1])**2;if(d>fd){fd=d;far=i}});const A=rdp(sm.slice(0,far+1),0.5),Bp=rdp(sm.slice(far).concat([sm[0]]),0.5);pts=A.slice(0,-1).concat(Bp.slice(0,-1))}
-   return{pts,closed:true,own,oth,v0:-1,v1:-1}}
-  const raw=[vx(es[0][0])].concat(mids,[vx(es[es.length-1][1])]);const sm=raw.map((p,i)=>i===0||i===raw.length-1?p:[(raw[i-1][0]+2*p[0]+raw[i+1][0])/4,(raw[i-1][1]+2*p[1]+raw[i+1][1])/4]);
-  return{pts:rdp(sm,0.5),closed:false,own,oth,v0:es[0][0],v1:es[es.length-1][1],d0:dirOf(es[0]),d1:dirOf(es[es.length-1])}});
+  // where the boundary really crosses each pixel edge: the board's own edge (own is outside) comes from the board's
+  // coverage, seen from the board side; any other edge from the coverage of the deeper level
+  const off=!cov?null:own===OUT?(()=>{const o=coverageOff(cov[0],w,h);return(a,b)=>-o(b,a)})():coverageOff(cov[own],w,h);
+  const mids=crackPoints(es.map(e=>vx(e[0])).concat([vx(es[es.length-1][1])]),off).slice(0,es.length);
+  if(c.closed&&es[es.length-1][1]===es[0][0]){const n=mids.length;const sm=smoothPath(mids,1,true);
+   return{pts:n<8?sm:rdpRing(sm,0.25),closed:true,own,oth,v0:-1,v1:-1}}
+  const raw=[vx(es[0][0])].concat(mids,[vx(es[es.length-1][1])]),sm=smoothPath(raw,1,false);
+  return{pts:rdp(sm,0.25),closed:false,own,oth,v0:es[0][0],v1:es[es.length-1][1],d0:dirOf(es[0]),d1:dirOf(es[es.length-1])}});
 }
 function zoneRings(chains,Z){ // rings with zone set Z on the clockwise (y-down positive-area) side
  const inZ=typeof Z==='function'?Z:(k=>k===Z);const rings=[],open=[];
@@ -1770,7 +1802,7 @@ function buildModel(tile){
  if(!tile)tile={x0:0,y0:0,x1:B.w,y1:B.h,draw:x=>{x.fillStyle='#000';x.fillRect(0,0,B.w,B.h)}};
  const ox=tile.x0-2,oy=tile.y0-2,ew=tile.x1-tile.x0+4,eh=tile.y1-tile.y0+4;
  const res=Math.min(6,2600/Math.max(ew,eh)),w=Math.ceil(ew*res),h=Math.ceil(eh*res);
- const z=zoneMap(levels,res,w,h,ox,oy,tile),chains=zoneChains(z,w,h);
+ const cov=[],z=zoneMap(levels,res,w,h,ox,oy,tile,cov),chains=zoneChains(z,w,h,cov);
  const mm=p=>[p[0]/res+ox,p[1]/res+oy];
  chains.forEach(c=>c.pts=c.pts.map(mm));
  const depth=k=>k?levels[k-1]:0;

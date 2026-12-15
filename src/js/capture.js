@@ -2,11 +2,11 @@
 let shadowSet=false;
 const C={raw:null,lens:null,img:null,iw:0,ih:0,src:null,quad:null,view:'photo',flat:null,shapes:[],drag:-1};
 const cv=$('#cv'),ctx=cv.getContext('2d');
-const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
-function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
+const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,curve:+$('#curve').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
+function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#curvev').textContent=p.curve.toFixed(2)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
 labels();
 let procT;const reprocess=()=>{labels();clearTimeout(procT);procT=setTimeout(()=>{if(C.flat){processFlat();drawStage()}},120)};
-for(const id of['thr','smooth','margin','minarea'])$('#'+id).oninput=reprocess;
+for(const id of['thr','smooth','curve','margin','minarea'])$('#'+id).oninput=reprocess;
 $('#thr').addEventListener('change',()=>{S.prefs.manualThr=true});
 $('#autothr').addEventListener('click',()=>{S.prefs.manualThr=false});
 $('#clr').oninput=()=>{labels();drawStage();S.prefs.clr=+$('#clr').value;savePrefs()};
@@ -136,7 +136,9 @@ function processFlat(){
   for(let k=0;k<m.length;k++)m[k]=out[k]?0:1;
   const rings=traceRings(m,bw,bh);let best=null,ba=0;for(const r of rings){const a=area(r);if(a>ba){ba=a;best=r}}
   if(!best)continue;
-  const simp=simplifyRing(best,0.6);
+  // subpixel outline from the grey image, then smoothed by "Outline smoothness" without shrinking or growing it
+  const grey=(ix,iy)=>{const X=ix+x0-1,Y=iy+y0-1;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
+  const simp=smoothRing(best,greyOff(grey,p.thr),p.curve*res,0.15);
   const abs=simp.map(([x,y])=>[(x+x0-1)/res,(y+y0-1)/res]);
   found.push({abs,area:qt/res/res});
  }

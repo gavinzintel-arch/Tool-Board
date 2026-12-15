@@ -67,6 +67,9 @@
     <p class="hint">Green is what counts as tool, orange is what was ignored as shadow. If a shadow still sneaks in, slide the cut-off left until the orange covers it.</p>
     <label for="smooth">Edge smoothing <span id="smoothv"></span></label>
     <input type="range" id="smooth" min="0" max="2" step="0.1" value="0.5">
+    <label for="curve">Outline smoothness <span id="curvev"></span></label>
+    <input type="range" id="curve" min="0" max="1.5" step="0.05" value="0.5">
+    <p class="hint">Edge smoothing fills in small nicks in what counts as tool. Outline smoothness smooths the traced line itself, so pocket walls come out smooth instead of stepped; it doesn't make the outline bigger or smaller, but high values round off sharp corners.</p>
     <label for="margin">Ignore border <span id="marginv"></span></label>
     <input type="range" id="margin" min="0" max="20" step="0.5" value="4">
     <label for="minarea">Smallest part <span id="minareav"></span></label>

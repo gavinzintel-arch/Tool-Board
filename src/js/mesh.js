@@ -1,12 +1,12 @@
-function zoneMap(levels,res,w,h,ox,oy,tile){
+function zoneMap(levels,res,w,h,ox,oy,tile,cov){ // cov, if given, gets the antialiased alpha of the board (cov[0]) and of each level (cov[k]) for subpixel edges
  const z=new Uint8Array(w*h).fill(OUT),oc=document.createElement('canvas');oc.width=w;oc.height=h;const x=oc.getContext('2d',{willReadFrequently:true});
- x.setTransform(res,0,0,res,-ox*res,-oy*res);tile.draw(x);let px=x.getImageData(0,0,w,h).data;const m=new Uint8Array(w*h);for(let k=0;k<w*h;k++)if(px[k*4+3]>127){m[k]=1;z[k]=0}
+ x.setTransform(res,0,0,res,-ox*res,-oy*res);tile.draw(x);let px=x.getImageData(0,0,w,h).data;const m=new Uint8Array(w*h);const keep=a=>{if(!cov)return;const c=new Uint8Array(w*h);for(let k=0;k<w*h;k++)c[k]=a[k*4+3];cov.push(c)};keep(px);for(let k=0;k<w*h;k++)if(px[k*4+3]>127){m[k]=1;z[k]=0}
  levels.forEach((d,i)=>{x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,w,h);x.setTransform(res,0,0,res,-ox*res,-oy*res);
-  for(const it of B.items)if(clampD(it)>=d)drawPocket(x,it);px=x.getImageData(0,0,w,h).data;for(let k=0;k<w*h;k++)if(m[k]&&px[k*4+3]>127)z[k]=i+1});
+  for(const it of B.items)if(clampD(it)>=d)drawPocket(x,it);px=x.getImageData(0,0,w,h).data;keep(px);for(let k=0;k<w*h;k++)if(m[k]&&px[k*4+3]>127)z[k]=i+1});
  return z;
 }
 /* planar map of zone boundaries: chains between junctions, shared by faces and walls so the mesh is watertight */
-function zoneChains(z,w,h){
+function zoneChains(z,w,h,cov){ // cov: from zoneMap; without it the chains follow pixel edges
  const W=w+1,N=W*(h+1),deg=new Uint8Array(N),E=[];// edge: a,b vertices, own zone (pixel on the clockwise side), other zone
  const zz=(x,y)=>x<0||y<0||x>=w||y>=h?OUT:z[y*w+x];
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=z[y*w+x],v=y*W+x;
@@ -21,13 +21,14 @@ function zoneChains(z,w,h){
  for(let i=0;i<F.length;i++){if(used[i]||deg[F[i][0]]===2)continue;chains.push({es:walk(i),closed:false})}
  for(let i=0;i<F.length;i++){if(used[i])continue;chains.push({es:walk(i),closed:true})}
  return chains.map(c=>{const es=c.es.map(j=>F[j]),own=es[0][2],oth=es[0][3];
-  const mids=es.map(e=>{const a=vx(e[0]),b=vx(e[1]);return[(a[0]+b[0])/2,(a[1]+b[1])/2]});
-  let pts;
-  if(c.closed&&es[es.length-1][1]===es[0][0]){const n=mids.length;const sm=mids.map((p,i)=>{const a=mids[(i-1+n)%n],b=mids[(i+1)%n];return[(a[0]+2*p[0]+b[0])/4,(a[1]+2*p[1]+b[1])/4]});
-   if(n<8)pts=sm;else{let far=0,fd=-1;sm.forEach((p,i)=>{const d=(p[0]-sm[0][0])**2+(p[1]-sm[0][1])**2;if(d>fd){fd=d;far=i}});const A=rdp(sm.slice(0,far+1),0.5),Bp=rdp(sm.slice(far).concat([sm[0]]),0.5);pts=A.slice(0,-1).concat(Bp.slice(0,-1))}
-   return{pts,closed:true,own,oth,v0:-1,v1:-1}}
-  const raw=[vx(es[0][0])].concat(mids,[vx(es[es.length-1][1])]);const sm=raw.map((p,i)=>i===0||i===raw.length-1?p:[(raw[i-1][0]+2*p[0]+raw[i+1][0])/4,(raw[i-1][1]+2*p[1]+raw[i+1][1])/4]);
-  return{pts:rdp(sm,0.5),closed:false,own,oth,v0:es[0][0],v1:es[es.length-1][1],d0:dirOf(es[0]),d1:dirOf(es[es.length-1])}});
+  // where the boundary really crosses each pixel edge: the board's own edge (own is outside) comes from the board's
+  // coverage, seen from the board side; any other edge from the coverage of the deeper level
+  const off=!cov?null:own===OUT?(()=>{const o=coverageOff(cov[0],w,h);return(a,b)=>-o(b,a)})():coverageOff(cov[own],w,h);
+  const mids=crackPoints(es.map(e=>vx(e[0])).concat([vx(es[es.length-1][1])]),off).slice(0,es.length);
+  if(c.closed&&es[es.length-1][1]===es[0][0]){const n=mids.length;const sm=smoothPath(mids,1,true);
+   return{pts:n<8?sm:rdpRing(sm,0.25),closed:true,own,oth,v0:-1,v1:-1}}
+  const raw=[vx(es[0][0])].concat(mids,[vx(es[es.length-1][1])]),sm=smoothPath(raw,1,false);
+  return{pts:rdp(sm,0.25),closed:false,own,oth,v0:es[0][0],v1:es[es.length-1][1],d0:dirOf(es[0]),d1:dirOf(es[es.length-1])}});
 }
 function zoneRings(chains,Z){ // rings with zone set Z on the clockwise (y-down positive-area) side
  const inZ=typeof Z==='function'?Z:(k=>k===Z);const rings=[],open=[];
@@ -45,7 +46,7 @@ function buildModel(tile){
  if(!tile)tile={x0:0,y0:0,x1:B.w,y1:B.h,draw:x=>{x.fillStyle='#000';x.fillRect(0,0,B.w,B.h)}};
  const ox=tile.x0-2,oy=tile.y0-2,ew=tile.x1-tile.x0+4,eh=tile.y1-tile.y0+4;
  const res=Math.min(6,2600/Math.max(ew,eh)),w=Math.ceil(ew*res),h=Math.ceil(eh*res);
- const z=zoneMap(levels,res,w,h,ox,oy,tile),chains=zoneChains(z,w,h);
+ const cov=[],z=zoneMap(levels,res,w,h,ox,oy,tile,cov),chains=zoneChains(z,w,h,cov);
  const mm=p=>[p[0]/res+ox,p[1]/res+oy];
  chains.forEach(c=>c.pts=c.pts.map(mm));
  const depth=k=>k?levels[k-1]:0;
