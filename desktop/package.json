@@ -16,6 +16,7 @@
     "productName": "Tool Board Maker",
     "files": [
       "main.js",
+      "library.js",
       "preload.js",
       "web/**/*",
       "build/icon.png"
