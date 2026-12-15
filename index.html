@@ -63,6 +63,14 @@ button:disabled{opacity:.4;cursor:default}
 #diskbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
 #diskbar code{font-size:13px;background:var(--panel);padding:3px 8px;border-radius:6px;overflow-wrap:anywhere}
 .lcard .meta{font-size:13px;color:var(--mute)}
+.lcard.picked{box-shadow:inset 0 0 0 2px var(--ink)}
+.pick{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;font-weight:600;margin:0}
+.pick input{width:22px;height:22px;margin:0}
+.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px;margin-top:10px}
+.chk input{width:22px;height:22px;margin:0;flex:0 0 auto}
+.libtop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:0 0 12px}
+@media(max-width:860px){.libtop{grid-template-columns:minmax(0,1fr)}}
+.blist .fold{font-size:12px;color:var(--mute);font-weight:600;margin:6px 0 0}
 .lcard .row button{flex:1 1 auto}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0b0b0b;color:var(--mint);padding:10px 16px;border-radius:10px;font-size:15px;z-index:9;max-width:90vw}
 .warn{color:var(--warn);font-size:14px}
@@ -140,7 +148,7 @@ code{overflow-wrap:anywhere}
    </div>
    <div class="stage" id="stage"><canvas id="cv"></canvas><div class="empty" id="stageempty">Choose a photo of tools on the light panel or on paper to start.</div></div>
    <div id="foundwrap" hidden>
-    <div class="stagebar" style="margin-top:14px"><h2 style="margin:0;flex:1">Found outlines</h2><button class="pri" id="saveshapes">Save checked to library</button></div>
+    <div class="stagebar" style="margin-top:14px"><h2 style="margin:0;flex:1">Found outlines</h2><input type="text" id="capfolder" list="folderlist" placeholder="Folder (optional)" aria-label="Save into folder" style="max-width:220px"><button class="pri" id="saveshapes">Save checked to library</button></div>
     <p class="hint" style="margin-top:0">Tap an outline in the picture to tick or untick it. The library keeps the exact traced outline; clearance is applied when you place it on a board.</p>
     <div class="found" id="found"></div>
    </div>
@@ -156,6 +164,48 @@ code{overflow-wrap:anywhere}
   <label class="sm" style="margin:0"><span class="hint" style="margin:0">Restore</span> <input type="file" id="libimport" accept=".json,application/json" style="max-width:220px"></label>
  </div>
  <div id="diskbar" class="hint" hidden><span>Library folder:</span> <code id="diskpath"></code> <button class="sm" id="diskopen">Open folder</button> <button class="sm" id="diskchange">Change folder…</button></div>
+ <datalist id="folderlist"></datalist>
+ <div class="libtop">
+  <div class="card">
+   <h2>Folders</h2>
+   <div class="row">
+    <div><label for="libfolder">Show</label><select id="libfolder"></select></div>
+   </div>
+   <div class="row" id="renamerow" hidden style="margin-top:8px">
+    <div><label for="foldername">Folder name</label><input type="text" id="foldername"></div>
+    <div style="flex:0 0 auto;align-self:end"><button class="sm" id="folderrename">Rename</button></div>
+   </div>
+   <p class="hint" style="margin-top:10px"><strong id="pickinfo">0 tools picked.</strong> Tick <em>Pick</em> on the tools below.</p>
+   <div class="row" style="margin-top:6px"><button class="sm" id="pickall">Pick all shown</button><button class="sm" id="pickclear">Clear picks</button></div>
+   <div class="row" style="margin-top:6px">
+    <div><label for="movefolder">Move picked tools to folder</label><input type="text" id="movefolder" list="folderlist" placeholder="Type a new or existing name"></div>
+    <div style="flex:0 0 auto;align-self:end"><button class="sm" id="movepicked">Move</button></div>
+   </div>
+   <p class="hint">Leave the name blank to take the picked tools out of their folder.<span id="folderhint"></span></p>
+  </div>
+  <div class="card" id="gencard">
+   <h2>Auto-generate a board</h2>
+   <label for="gsrc">Tools from</label><select id="gsrc"></select>
+   <label class="chk"><input type="checkbox" id="gston" checked> Station / workcell label</label>
+   <input type="text" id="gstation" placeholder="e.g. Station 4" aria-label="Station or workcell label text" style="margin-top:6px">
+   <label class="chk"><input type="checkbox" id="glab" checked> Name label under each tool</label>
+   <div class="row">
+    <div><label for="glmode">Label style</label><select id="glmode"><option value="recess">Recessed</option><option value="raise">Raised</option></select></div>
+    <div><label for="glsize">Text height mm</label><input type="number" id="glsize" value="7" min="3" step="0.5"></div>
+   </div>
+   <div class="row">
+    <div><label for="ghole">Finger holes</label><select id="ghole"><option value="circle">Round hole</option><option value="slot">Slot</option><option value="">None</option></select></div>
+    <div><label for="ghd">Width / Ø mm</label><input type="number" id="ghd" value="25" min="5" step="1"></div>
+   </div>
+   <div class="row">
+    <div><label for="ggap">Space between tools mm</label><input type="number" id="ggap" value="8" min="0" step="1"></div>
+    <div><label for="gm">Edge margin mm</label><input type="number" id="gm" value="10" min="0" step="1"></div>
+    <div><label for="gt">Thickness mm</label><input type="number" id="gt" value="20" min="2" step="0.5"></div>
+   </div>
+   <div class="row" style="margin-top:10px"><button class="pri" id="generate">Generate board</button></div>
+   <p class="hint" id="geninfo">Lays the tools out on a new board sized to fit them, with a finger hole at each tool's balance point.</p>
+  </div>
+ </div>
  <div class="lib" id="lib"></div>
  <p class="hint" id="libempty">No shapes yet. Capture a photo and save outlines to see them here.</p>
 </section>
@@ -213,6 +263,13 @@ code{overflow-wrap:anywhere}
     </div>
     <div class="row" style="margin-top:8px"><button class="sm" id="addlabel">Add label</button></div>
    </div>
+   <div class="card">
+    <h2>Board labels</h2>
+    <label class="chk" style="margin-top:0"><input type="checkbox" id="tlabels"> Tool name labels</label>
+    <p class="hint">Turns every tool's name label on or off at once. Labels you edited keep their text and place.</p>
+    <label class="chk"><input type="checkbox" id="ston"> Station / workcell label</label>
+    <input type="text" id="sttext" placeholder="e.g. Station 4" aria-label="Station or workcell label text" style="margin-top:6px">
+   </div>
    <div class="card" id="selcard" hidden>
     <h2 id="selname">Selected</h2>
     <div data-for="label">
@@ -249,6 +306,7 @@ code{overflow-wrap:anywhere}
    <div class="stagebar">
     <button class="sm" id="arrange">Auto-arrange</button>
     <button class="sm" id="fitboard">Shrink board to fit</button>
+    <button class="sm" id="repack">Pack &amp; size board</button>
     <span class="hint" id="bwarn" style="margin:0"></span>
    </div>
    <div class="stage" id="bstage" style="background:var(--panel)"><canvas id="bcv"></canvas><div class="empty" id="bempty" style="color:var(--mute)">Add tools from the library on the left.</div></div>
@@ -328,7 +386,7 @@ const S={mode:'local',db:null,uid:null,shapes:[],boards:[],prefs:{}};
 const LS={get(k,d){try{const v=localStorage.getItem('tbm.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('tbm.'+k,JSON.stringify(v))}catch(e){}}};
 function setStore(txt){$('#store').textContent=txt}
 const DESK=window.tbmDesktop||null; // set by the Windows desktop app (desktop/preload.js)
-function useDisk(d){S.mode='disk';S.folder=d.folder;S.shapes=d.shapes||[];S.boards=d.boards||[];S.prefs=d.prefs||{};$('#diskbar').hidden=false;$('#diskpath').textContent=d.folder;setStore(d.portable?'Storage: portable folder beside the app':'Storage: folder on this PC')}
+function useDisk(d){S.mode='disk';S.folder=d.folder;S.shapes=d.shapes||[];S.diskFolders=d.folders||[];S.boards=d.boards||[];S.prefs=d.prefs||{};$('#diskbar').hidden=false;$('#diskpath').textContent=d.folder;setStore(d.portable?'Storage: portable folder beside the app':'Storage: folder on this PC')}
 async function initStore(){
  if(DESK){
   try{
@@ -367,7 +425,7 @@ async function saveShape(s,quiet){
  else LS.set('shapes',S.shapes);
  return true;
 }
-async function deleteShape(id){S.shapes=S.shapes.filter(s=>s.id!==id);if(S.mode==='disk'){try{await DESK.deleteShape(id)}catch(e){toast('Delete failed: '+e.message)}}else if(S.mode==='db'){try{await S.cols.shapes.doc(id).delete()}catch(e){toast('Delete failed: '+(e.code||e.message))}}else LS.set('shapes',S.shapes)}
+async function deleteShape(id){S.shapes=S.shapes.filter(s=>s.id!==id);picks.delete(id);if(S.mode==='disk'){try{await DESK.deleteShape(id)}catch(e){toast('Delete failed: '+e.message)}}else if(S.mode==='db'){try{await S.cols.shapes.doc(id).delete()}catch(e){toast('Delete failed: '+(e.code||e.message))}}else LS.set('shapes',S.shapes)}
 async function saveBoard(b){if(S.mode==='disk'){try{await DESK.saveBoard(JSON.parse(JSON.stringify(b)))}catch(e){toast('Board not saved: '+e.message)}}else if(S.mode==='db'){try{await S.cols.boards.doc(b.id).set(JSON.parse(JSON.stringify(b)))}catch(e){toast('Board not saved: '+(e.code||e.message))}}else LS.set('boards',S.boards)}
 async function deleteBoard(id){S.boards=S.boards.filter(b=>b.id!==id);if(S.mode==='disk'){try{await DESK.deleteBoard(id)}catch(e){}}else if(S.mode==='db'){try{await S.cols.boards.doc(id).delete()}catch(e){}}else LS.set('boards',S.boards)}
 let prefT;function savePrefs(){clearTimeout(prefT);prefT=setTimeout(async()=>{if(S.mode==='disk'){try{await DESK.savePrefs(JSON.parse(JSON.stringify(S.prefs)))}catch(e){}}else if(S.mode==='db'){try{await S.prefsDoc.set(JSON.parse(JSON.stringify(S.prefs)))}catch(e){}}else LS.set('prefs',S.prefs)},600)}
@@ -542,10 +600,10 @@ $('#saveshapes').onclick=async()=>{
  const sel=C.shapes.filter(s=>s.on);if(!sel.length){toast('Tick at least one outline');return}
  const p=params();let ok=0;
  for(const s of sel){const pts=s.abs.map(([x,y])=>[r2(x-s.cx),r2(y-s.cy)]);
-  const shp={id:'s'+uid(),name:s.name.trim()||'Tool',pts,w:r2(s.w),h:r2(s.h),area:r2(s.area),clr:p.clr,depth:p.dep,created:Date.now(),bg:{w:r2(C.flat.W),h:r2(C.flat.H),preset:$('#preset').value}};
+  const shp={id:'s'+uid(),name:s.name.trim()||'Tool',folder:canonFolder($('#capfolder').value),pts,w:r2(s.w),h:r2(s.h),area:r2(s.area),clr:p.clr,depth:p.dep,created:Date.now(),bg:{w:r2(C.flat.W),h:r2(C.flat.H),preset:$('#preset').value}};
   if(S.mode==='disk'){try{const ph=toolPhoto(s);if(ph)shp.photo=await DESK.savePhoto(shp.id,shp.name,ph)}catch(e){console.warn(e)}}
   S.shapes.push(shp);if(await saveShape(shp))ok++}
- toast(ok+' shape'+(ok===1?'':'s')+' saved to the library');updateCount();
+ toast(ok+' shape'+(ok===1?'':'s')+' saved to the library'+($('#capfolder').value.trim()?' in '+canonFolder($('#capfolder').value):''));updateCount();renderFolders();
 };
 
 function setView(v){C.view=v;$('#vPhoto').setAttribute('aria-pressed',v==='photo');$('#vFlat').setAttribute('aria-pressed',v==='flat');$('#stagehint').textContent=v==='photo'?'Drag the four handles onto the corners of the glowing or white area itself, not the panel frame, then open the straightened view.':'Tap an outline to tick or untick it. The grid is 10 mm.';drawStage()}
@@ -595,28 +653,75 @@ new ResizeObserver(()=>{drawStage();drawBoard()}).observe(document.body);
 function updateCount(){$('#libcount').textContent=S.shapes.length?'('+S.shapes.length+')':''}
 function pathD(pts){return pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(2)+' '+p[1].toFixed(2)).join('')+'Z'}
 function thumb(s){const pad=Math.max(s.w,s.h)*0.08+s.clr;return`<svg viewBox="${-s.w/2-pad} ${-s.h/2-pad} ${s.w+2*pad} ${s.h+2*pad}" role="img" aria-label="Outline"><path d="${pathD(s.pts)}" fill="rgba(184,245,208,.5)" stroke="rgba(184,245,208,.9)" stroke-width="${s.clr*2}" stroke-linejoin="round"/><path d="${pathD(s.pts)}" fill="currentColor" opacity=".85"/></svg>`}
+function shownList(){const q=$('#libsearch').value.trim().toLowerCase();return S.shapes.filter(s=>(libFolder==='*'||(s.folder||'')===libFolder)&&(!q||s.name.toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name))}
 function renderLib(){
- updateCount();const q=$('#libsearch').value.trim().toLowerCase();const list=S.shapes.filter(s=>!q||s.name.toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
+ updateCount();renderFolders();const list=shownList();
  $('#libempty').hidden=S.shapes.length>0;
- $('#lib').innerHTML=list.map(s=>`<div class="lcard" data-id="${esc(s.id)}">${s.photo&&S.mode==='disk'?`<img src="${esc(DESK.photoURL(s.photo))}" alt="Photo of ${esc(s.name)}" loading="lazy">`:''}${thumb(s)}<input type="text" value="${esc(s.name)}" aria-label="Name" data-f="name"><div class="meta">length ${feret(s.pts).toFixed(1)} mm · ${s.w} × ${s.h} mm</div><div class="row"><div><label>Real length mm</label><input type="number" step="0.1" min="1" data-real placeholder="${feret(s.pts).toFixed(1)}"></div><div style="align-self:end"><button class="sm" data-a="fix" style="width:100%">Fix size</button></div></div><div class="row"><div><label>Clearance mm</label><input type="number" step="0.1" min="0" value="${s.clr}" data-f="clr"></div><div><label>Depth mm</label><input type="number" step="0.5" min="0.5" value="${s.depth}" data-f="depth"></div></div><div class="row"><button class="sm pri" data-a="add">Add to board</button><button class="sm" data-a="del">Delete</button></div></div>`).join('');
+ $('#lib').innerHTML=list.map(s=>`<div class="lcard${picks.has(s.id)?' picked':''}" data-id="${esc(s.id)}"><label class="pick"><input type="checkbox" data-pick${picks.has(s.id)?' checked':''}> Pick</label>${s.photo&&S.mode==='disk'?`<img src="${esc(DESK.photoURL(s.photo))}" alt="Photo of ${esc(s.name)}" loading="lazy">`:''}${thumb(s)}<input type="text" value="${esc(s.name)}" aria-label="Name" data-f="name"><input type="text" value="${esc(s.folder||'')}" list="folderlist" placeholder="No folder" aria-label="Folder" data-f="folder"><div class="meta">length ${feret(s.pts).toFixed(1)} mm · ${s.w} × ${s.h} mm</div><div class="row"><div><label>Real length mm</label><input type="number" step="0.1" min="1" data-real placeholder="${feret(s.pts).toFixed(1)}"></div><div style="align-self:end"><button class="sm" data-a="fix" style="width:100%">Fix size</button></div></div><div class="row"><div><label>Clearance mm</label><input type="number" step="0.1" min="0" value="${s.clr}" data-f="clr"></div><div><label>Depth mm</label><input type="number" step="0.5" min="0.5" value="${s.depth}" data-f="depth"></div></div><div class="row"><button class="sm pri" data-a="add">Add to board</button><button class="sm" data-a="del">Delete</button></div></div>`).join('');
  $('#lib').querySelectorAll('.lcard').forEach(el=>{const s=S.shapes.find(x=>x.id===el.dataset.id);
   el.querySelector('[data-a=fix]').onclick=()=>{const real=+el.querySelector('[data-real]').value,meas=feret(s.pts);if(!(real>0)){toast('Type the real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; recapture this tool instead');return}
    s.pts=s.pts.map(([x,y])=>[r2(x*f),r2(y*f)]);s.w=r2(s.w*f);s.h=r2(s.h*f);s.area=r2(s.area*f*f);saveShape(s);renderLib();drawBoard();toast(`${s.name} scaled by ${((f-1)*100).toFixed(2)}%`)};
-  el.querySelectorAll('input[data-f]').forEach(inp=>inp.onchange=()=>{const f=inp.dataset.f;s[f]=f==='name'?inp.value:Math.max(0,+inp.value||0);saveShape(s);if(f==='clr')el.querySelector('svg').outerHTML=thumb(s)});
+  el.querySelectorAll('input[data-f]').forEach(inp=>inp.onchange=()=>{const f=inp.dataset.f;s[f]=f==='name'?inp.value:f==='folder'?canonFolder(inp.value):Math.max(0,+inp.value||0);saveShape(s);if(f==='clr')el.querySelector('svg').outerHTML=thumb(s);if(f==='folder'){if(libFolder!=='*')renderLib();else renderFolders()}});
+  el.querySelector('[data-pick]').onchange=e=>{if(e.target.checked)picks.add(s.id);else picks.delete(s.id);el.classList.toggle('picked',e.target.checked);pickChanged()};
   el.querySelector('[data-a=add]').onclick=()=>{addItem(s);showTab('board')};
   let armed=false;el.querySelector('[data-a=del]').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to delete';setTimeout(()=>{armed=false;e.target.textContent='Delete'},3000);return}deleteShape(s.id).then(renderLib)}});
 }
 $('#libsearch').oninput=renderLib;
 if(DESK){$('#diskopen').onclick=()=>DESK.openFolder();$('#diskchange').onclick=async()=>{try{const d=await DESK.chooseFolder();if(!d)return;useDisk(d);afterLoad();renderLib();toast('Library folder changed')}catch(e){toast('Could not use that folder: '+e.message)}};$('#cpdxf').textContent='Save DXF'}
 $('#libexport').onclick=()=>saveFile('tool-library.json',JSON.stringify({version:1,shapes:S.shapes},null,1),'application/json');
-$('#libimport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const have=new Set(S.shapes.map(s=>s.id));let n=0;for(const s of(j.shapes||[])){if(!s||!Array.isArray(s.pts)||have.has(s.id))continue;const shp={id:String(s.id||'s'+uid()),name:String(s.name||'Tool'),pts:s.pts.map(p=>[+p[0],+p[1]]),w:+s.w,h:+s.h,area:+s.area||0,clr:+s.clr||0,depth:+s.depth||15,created:+s.created||Date.now()};S.shapes.push(shp);await saveShape(shp);n++}toast(n+' shapes restored');renderLib()}catch(err){toast('That file is not a library backup')}e.target.value=''};
+$('#libimport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const have=new Set(S.shapes.map(s=>s.id));let n=0;for(const s of(j.shapes||[])){if(!s||!Array.isArray(s.pts)||have.has(s.id))continue;const shp={id:String(s.id||'s'+uid()),name:String(s.name||'Tool'),folder:canonFolder(s.folder),pts:s.pts.map(p=>[+p[0],+p[1]]),w:+s.w,h:+s.h,area:+s.area||0,clr:+s.clr||0,depth:+s.depth||15,created:+s.created||Date.now()};S.shapes.push(shp);await saveShape(shp);n++}toast(n+' shapes restored');renderLib()}catch(err){toast('That file is not a library backup')}e.target.value=''};
+
+/* ---------- folders (tool groups) ---------- */
+// A shape's folder is a name in shape.folder ('' = none). The desktop app keeps each folder as a subfolder of shapes\.
+let libFolder='*',stationTyped=false;const picks=new Set();
+function folderNames(){const set=new Map();const add=f=>{f=String(f||'').trim();if(f&&!set.has(f.toLowerCase()))set.set(f.toLowerCase(),f)};S.shapes.forEach(s=>add(s.folder));(S.diskFolders||[]).forEach(add);return[...set.values()].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
+function canonFolder(f){f=String(f||'').trim().replace(/\s+/g,' ').slice(0,60);if(!f)return'';return folderNames().find(n=>n.toLowerCase()===f.toLowerCase())||f} // match an existing folder's spelling
+const inFolder=f=>S.shapes.filter(s=>(s.folder||'')===f);
+function renderFolders(){
+ const names=folderNames();
+ $('#folderlist').innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('');
+ const loose=inFolder('').length;
+ if(libFolder!=='*'&&!(libFolder===''?loose&&names.length:names.includes(libFolder)))libFolder='*';
+ $('#libfolder').innerHTML=`<option value="*">All tools (${S.shapes.length})</option>`+names.map(n=>`<option value="${esc('f:'+n)}">${esc(n)} (${inFolder(n).length})</option>`).join('')+(loose&&names.length?`<option value="">Not in a folder (${loose})</option>`:'');
+ $('#libfolder').value=libFolder==='*'?'*':libFolder===''?'':'f:'+libFolder;
+ $('#renamerow').hidden=!libFolder||libFolder==='*';if(document.activeElement!==$('#foldername'))$('#foldername').value=libFolder==='*'?'':libFolder;
+ $('#folderhint').textContent=S.mode==='disk'?' Each folder is a subfolder of shapes in the library folder.':'';
+ renderGenSrc();
+}
+function genSources(){const out=[{v:'p',t:`Picked tools (${picks.size})`,ids:[...picks]}];
+ for(const n of folderNames())out.push({v:'f:'+n,t:`Folder: ${n} (${inFolder(n).length})`,ids:inFolder(n).map(s=>s.id),folder:n});
+ out.push({v:'*',t:`All tools (${S.shapes.length})`,ids:S.shapes.map(s=>s.id)});return out}
+function renderGenSrc(want){const sel=$('#gsrc'),cur=want||sel.value,srcs=genSources();
+ sel.innerHTML=srcs.map(o=>`<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');
+ sel.value=srcs.some(o=>o.v===cur)?cur:(picks.size?'p':(srcs.length>2?srcs[1].v:'p'));
+ if(!stationTyped)$('#gstation').value=genFolderName();
+ $('#generate').disabled=!genIds().length}
+function genSrc(){return genSources().find(o=>o.v===$('#gsrc').value)}
+function genIds(){const o=genSrc();return o?o.ids.filter(id=>S.shapes.some(s=>s.id===id)):[]}
+function genFolderName(){const o=genSrc();if(!o)return'';if(o.folder)return o.folder;if(o.v==='p'){const fs=new Set(genIds().map(id=>(S.shapes.find(s=>s.id===id)||{}).folder||''));if(fs.size===1)return[...fs][0]}return''}
+function pickChanged(){$('#pickinfo').textContent=picks.size+' tool'+(picks.size===1?'':'s')+' picked.';renderGenSrc(picks.size?'p':undefined)}
+$('#libfolder').onchange=()=>{const v=$('#libfolder').value;libFolder=v==='*'?'*':v===''?'':v.slice(2);renderLib();if(libFolder&&libFolder!=='*')renderGenSrc('f:'+libFolder)};
+$('#gsrc').onchange=()=>{stationTyped=false;renderGenSrc()};
+$('#gstation').oninput=()=>{stationTyped=!!$('#gstation').value.trim()};
+$('#pickall').onclick=()=>{for(const s of shownList())picks.add(s.id);renderLib();pickChanged()};
+$('#pickclear').onclick=()=>{picks.clear();renderLib();pickChanged()};
+$('#movepicked').onclick=async()=>{const name=canonFolder($('#movefolder').value);
+ if(!picks.size){if(name&&S.mode==='disk'){try{await DESK.makeFolder(name);S.diskFolders=(S.diskFolders||[]).concat(name);renderLib();toast('Folder '+name+' made')}catch(e){toast('Could not make the folder: '+e.message)}}else toast('Pick some tools first');return}
+ let n=0;const was=new Set();for(const id of picks){const s=S.shapes.find(x=>x.id===id);if(!s||(s.folder||'')===name)continue;if(s.folder)was.add(s.folder);s.folder=name;if(await saveShape(s,true))n++}
+ if(S.mode==='disk')for(const f of was)if(!inFolder(f).length)try{await DESK.removeFolder(f)}catch(e){}
+ $('#movefolder').value='';renderLib();toast(n+' tool'+(n===1?'':'s')+(name?' moved to '+name:' taken out of their folder'))};
+$('#folderrename').onclick=async()=>{const old=libFolder,raw=$('#foldername').value.trim().replace(/\s+/g,' ').slice(0,60);if(!old||old==='*'||!raw||raw===old)return;
+ const name=folderNames().find(n=>n.toLowerCase()===raw.toLowerCase()&&n!==old)||raw;
+ for(const s of inFolder(old)){s.folder=name;await saveShape(s,true)}
+ if(S.mode==='disk'){S.diskFolders=(S.diskFolders||[]).filter(f=>f!==old);try{await DESK.removeFolder(old)}catch(e){}}
+ libFolder=name;renderLib();renderGenSrc('f:'+name);toast('Folder renamed to '+name)};
 
 /* ---------- board ---------- */
 let B=null,sel=-1;
 function newBoardObj(){return{id:'b'+uid(),name:'Board '+(S.boards.length+1),w:300,h:200,t:20,margin:8,items:[]}}
 function afterLoad(){
  if(S.prefs.clr!=null)$('#clr').value=S.prefs.clr;if(S.prefs.dep!=null)$('#dep').value=S.prefs.dep;labels();
- renderPresets();updateCount();
+ renderPresets();updateCount();renderFolders();
  if(!S.boards.length){S.boards.push(newBoardObj())}
  B=S.boards.find(b=>b.id===S.prefs.board)||S.boards[0];sel=-1;
  renderBoardUI();if(!$('#tab-library').hidden)renderLib();
@@ -626,20 +731,20 @@ function renderBoardUI(){
  for(const it of B.items)if(!it.id)it.id=nid();
  $('#boardsel').innerHTML=S.boards.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');$('#boardsel').value=B.id;
  $('#bname').value=B.name;$('#bw').value=B.w;$('#bh').value=B.h;$('#bt').value=B.t;$('#bm').value=B.margin;
- renderAddList();renderSel();drawBoard();
+ renderAddList();renderSel();renderLabelUI();drawBoard();
 }
 function renderBed(){const P=bedPrefs();$('#pbw').value=P.w;$('#pbh').value=P.h;$('#pdove').checked=P.dove;$('#pgap').value=P.gap;$('#pdsz').value=P.size}
 for(const[id,k]of[['pbw','w'],['pbh','h'],['pgap','gap'],['pdsz','size']])$('#'+id).onchange=()=>{const v=+$('#'+id).value;if(v>=0){S.prefs.bed={...bedPrefs(),[k]:v};savePrefs();planT=null;drawBoard()}};
 $('#pdove').onchange=()=>{S.prefs.bed={...bedPrefs(),dove:$('#pdove').checked};savePrefs();planT=null;drawBoard()};
 let planT=null,planKey='';
 function currentPlan(){const key=JSON.stringify([B.w,B.h,B.items,bedPrefs()]);if(key!==planKey){planKey=key;planT=tilePlan()}return planT}
-let bsaveT;function boardChanged(){clearTimeout(bsaveT);bsaveT=setTimeout(()=>saveBoard(B),1200);checkOverlap();drawBoard()}
+let bsaveT;function boardChanged(){clearTimeout(bsaveT);bsaveT=setTimeout(()=>saveBoard(B),1200);checkOverlap();renderLabelUI();drawBoard()}
 $('#boardsel').onchange=()=>{B=S.boards.find(b=>b.id===$('#boardsel').value);S.prefs.board=B.id;savePrefs();sel=-1;renderBoardUI()};
 $('#newboard').onclick=()=>{B=newBoardObj();S.boards.push(B);S.prefs.board=B.id;savePrefs();sel=-1;saveBoard(B);renderBoardUI()};
 let delArmed=false;$('#delboard').onclick=e=>{if(!delArmed){delArmed=true;e.target.textContent='Tap again to delete';setTimeout(()=>{delArmed=false;e.target.textContent='Delete board'},3000);return}deleteBoard(B.id);if(!S.boards.length)S.boards.push(newBoardObj());B=S.boards[0];sel=-1;renderBoardUI()};
 $('#bname').oninput=()=>{B.name=$('#bname').value;const o=$('#boardsel').selectedOptions[0];if(o)o.textContent=B.name;boardChanged()};
 for(const[id,k]of[['bw','w'],['bh','h'],['bt','t'],['bm','margin']])$('#'+id).onchange=()=>{const v=+$('#'+id).value;if(v>=0){B[k]=v;boardChanged()}};
-function renderAddList(){$('#addlist').innerHTML=S.shapes.length?S.shapes.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(s=>`<button class="sm" data-id="${esc(s.id)}"><span>${esc(s.name)}</span><span class="hint" style="margin:0">${Math.round(s.w)}×${Math.round(s.h)}</span></button>`).join(''):'<p class="hint">Library is empty.</p>';$('#addlist').querySelectorAll('button').forEach(b=>b.onclick=()=>addItem(S.shapes.find(s=>s.id===b.dataset.id)))}
+function renderAddList(){let last=null;const grp=folderNames().length>0;$('#addlist').innerHTML=S.shapes.length?S.shapes.slice().sort((a,b)=>(a.folder||'\uffff').localeCompare(b.folder||'\uffff')||a.name.localeCompare(b.name)).map(s=>{const f=s.folder||'';const h=grp&&f!==last?`<p class="fold">${esc(f||'Not in a folder')}</p>`:'';last=f;return h+`<button class="sm" data-id="${esc(s.id)}"><span>${esc(s.name)}</span><span class="hint" style="margin:0">${Math.round(s.w)}×${Math.round(s.h)}</span></button>`}).join(''):'<p class="hint">Library is empty.</p>';$('#addlist').querySelectorAll('button').forEach(b=>b.onclick=()=>addItem(S.shapes.find(s=>s.id===b.dataset.id)))}
 function addItem(s){if(!B)return;const it={id:nid(),sid:s.id,x:B.w/2,y:B.h/2,rot:0,flip:false,clr:s.clr,depth:s.depth};
  if(s.w<s.h&&s.h>B.h-2*B.margin)it.rot=90;sel=-1;B.items.push(it);sel=B.items.length-1;placeFree(it);renderSel();boardChanged()}
 const kindOf=it=>it.kind==='label'?'label':(it.kind==='circle'||it.kind==='slot')?'hole':'tool';
@@ -679,6 +784,83 @@ $('#arrange').onclick=()=>{ // shelf packing, tallest first, long side horizonta
  boardChanged()};
 $('#fitboard').onclick=()=>{if(!B.items.length)return;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const it of B.items){const b=itemBox(it);x0=Math.min(x0,b.x0);x1=Math.max(x1,b.x1);y0=Math.min(y0,b.y0);y1=Math.max(y1,b.y1)}
  for(const it of B.items){it.x+=B.margin-x0;it.y+=B.margin-y0}B.w=Math.ceil(x1-x0+2*B.margin);B.h=Math.ceil(y1-y0+2*B.margin);$('#bw').value=B.w;$('#bh').value=B.h;boardChanged()};
+
+/* ---------- auto-generate ---------- */
+function toolOrient(s){ // rotation (deg) that lines the tool's smallest bounding rectangle up with the board, long side horizontal
+ const h=hullOf(s.pts.map(p=>[p[0],p[1]]));
+ const dims=a=>{const c=Math.cos(a),sn=Math.sin(a);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const[x,y]of h){const u=x*c-y*sn,v=x*sn+y*c;x0=Math.min(x0,u);x1=Math.max(x1,u);y0=Math.min(y0,v);y1=Math.max(y1,v)}return[x1-x0,y1-y0]};
+ const[w0,h0]=dims(0);let best=w0>=h0?0:Math.PI/2,ba=w0*h0;
+ for(let i=0;i<h.length;i++){const j=(i+1)%h.length,a=-Math.atan2(h[j][1]-h[i][1],h[j][0]-h[i][0]),[w,hh]=dims(a);if(w*hh<ba*0.98){ba=w*hh;best=w>=hh?a:a+Math.PI/2}}
+ let d=Math.round(best*1800/Math.PI)/10;d=((d%180)+180)%180;if(d>90)d-=180;return((d%360)+360)%360}
+function polyCentroid(p){let A=0,cx=0,cy=0;for(let i=0,j=p.length-1;i<p.length;j=i++){const f=p[j][0]*p[i][1]-p[i][0]*p[j][1];A+=f;cx+=(p[j][0]+p[i][0])*f;cy+=(p[j][1]+p[i][1])*f}return Math.abs(A)<1e-9?p[0]:[cx/(3*A),cy/(3*A)]}
+function spanAt(p,x){let lo=1e9,hi=-1e9;for(let i=0,j=p.length-1;i<p.length;j=i++){const[xa,ya]=p[j],[xb,yb]=p[i];if((xa<=x)!==(xb<=x)){const y=ya+(x-xa)*(yb-ya)/(xb-xa);lo=Math.min(lo,y);hi=Math.max(hi,y)}}return lo<hi?[lo,hi]:null}
+function fingerHole(t,kind,d){ // straddles the tool's top edge at its balance point, so a finger can get under it
+ const p=itemPts(t);if(!p.length)return null;const[cx,cy]=polyCentroid(p),sp=spanAt(p,cx)||[cy,cy],b=itemBox(t),L=b.x1-b.x0;
+ const len=kind==='slot'?Math.max(d*1.6,Math.min(d*3,L*0.35)):d;
+ return{id:nid(),kind,d,len,x:cx,y:sp[0],rot:0,clr:0,depth:t.depth,att:t.id}}
+function nameLabel(t,o){const s=shapeOf(t),b=groupBox(t),size=o.size;
+ const it={id:nid(),kind:'label',text:s?s.name:'Tool',size,mode:o.mode,amt:o.amt||1,x:(b.x0+b.x1)/2,y:b.y1+1.5+size*0.6,rot:0,clr:0,depth:0,att:t.id};
+ if(o.fit&&it.y+size*0.6>B.h-B.margin)it.y=b.y0-1.5-size*0.6;return it}
+function skyline(gs,order,W,gap){ // bottom-left skyline packing of boxes into width W
+ const idx=gs.map((g,i)=>i).sort((a,b)=>order(gs[a],gs[b]));let sky=[{x:0,y:0,w:W+gap}];const pos=[];let uw=0,uh=0;
+ for(const i of idx){const w=gs[i].w+gap,h=gs[i].h+gap;let bx=0,by=1e18,ok=false;
+  for(let k=0;k<sky.length;k++){const x=sky[k].x;if(x+w>W+gap+1e-6)break;let y=0,rem=w,t=k;while(rem>1e-6&&t<sky.length){y=Math.max(y,sky[t].y);rem-=sky[t].w;t++}if(rem>1e-6)continue;if(y+h<by-1e-6){by=y+h;bx=x;ok=true}}
+  if(!ok)return null;pos[i]=[bx,by-h];
+  const out=[];for(const sg of sky){const a=sg.x,b2=sg.x+sg.w;if(b2<=bx+1e-6||a>=bx+w-1e-6){out.push(sg);continue}if(a<bx)out.push({x:a,y:sg.y,w:bx-a});if(b2>bx+w)out.push({x:bx+w,y:sg.y,w:b2-bx-w})}
+  out.push({x:bx,y:by,w});out.sort((p,q)=>p.x-q.x);sky=[];for(const sg of out){const l=sky[sky.length-1];if(l&&Math.abs(l.y-sg.y)<1e-6)l.w+=sg.w;else sky.push({...sg})}
+  uw=Math.max(uw,bx+w-gap);uh=Math.max(uh,by-gap)}
+ return{w:uw,h:uh,pos}}
+function packBoard(gap){ // packs every tool (with its holes and labels) and sizes the board to fit
+ const st=B.items.find(o=>o.station),m=B.margin;
+ const tops=B.items.filter(it=>it!==st&&!(it.att&&B.items.some(o=>o.id===it.att)));if(!tops.length)return false;
+ const gs=tops.map(it=>{const b=groupBox(it);return{it,b,w:b.x1-b.x0,h:b.y1-b.y0}});
+ const stW=st?labelW(st)+4:0,strip=st?st.size*1.2+Math.max(gap,4):0;
+ const P=bedPrefs(),maxW=Math.max(stW,...gs.map(g=>g.w)),sumW=gs.reduce((a,g)=>a+g.w+gap,0);
+ const orders=[(a,b)=>b.h-a.h||b.w-a.w,(a,b)=>b.w*b.h-a.w*a.h,(a,b)=>b.w-a.w||b.h-a.h];let best=null;
+ for(let k=0;k<=48;k++){const W=maxW+(Math.max(maxW,sumW)-maxW)*k/48;for(const o of orders){const r=skyline(gs,o,W,gap);if(!r)continue;
+  const bw=Math.max(r.w,stW)+2*m,bh=r.h+strip+2*m,ratio=Math.max(bw,bh)/Math.min(bw,bh);let sc=bw*bh*(ratio>2?1+0.25*(ratio-2):1);if(bw<=P.w&&bh<=P.h)sc*=0.92;
+  if(!best||sc<best.sc)best={sc,r,bw,bh}}}
+ if(!best)return false;
+ B.w=Math.ceil(best.bw);B.h=Math.ceil(best.bh);const ox=m+(B.w-2*m-best.r.w)/2,oy=m+strip;
+ gs.forEach((g,i)=>moveItem(g.it,ox+best.r.pos[i][0]-g.b.x0,oy+best.r.pos[i][1]-g.b.y0));
+ if(st){st.x=B.w/2;st.y=m+st.size*0.6;st.rot=0}
+ return true}
+function stationItem(text,size,mode,amt){return{id:nid(),kind:'label',station:true,text,size,mode,amt:amt||1,x:B.w/2,y:B.margin+size*0.6,rot:0,clr:0,depth:0,att:null}}
+$('#generate').onclick=()=>{const ids=genIds(),shapes=ids.map(id=>S.shapes.find(s=>s.id===id)).filter(Boolean);if(!shapes.length){toast('Pick some tools or choose a folder first');return}
+ const src=genSrc(),station=$('#gstation').value.trim(),lsize=Math.max(3,+$('#glsize').value||7),lmode=$('#glmode').value,hole=$('#ghole').value,hd=Math.max(5,+$('#ghd').value||25),gap=Math.max(0,+$('#ggap').value||0);
+ const name=station||src.folder||'Station '+(S.boards.length+1);
+ B={id:'b'+uid(),name,w:300,h:200,t:Math.max(2,+$('#gt').value||20),margin:Math.max(0,+$('#gm').value||0),items:[],auto:{gap,lsize,lmode,ssize:Math.max(10,Math.round(lsize*1.6)),hole,hd,source:src.folder||''}};
+ for(const s of shapes.slice().sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))){
+  const t={id:nid(),sid:s.id,x:0,y:0,rot:toolOrient(s),flip:false,clr:s.clr,depth:s.depth};B.items.push(t);
+  if(hole){const h=fingerHole(t,hole,hd);if(h)B.items.push(h)}
+  if($('#glab').checked)B.items.push(nameLabel(t,{size:lsize,mode:lmode}))}
+ if($('#gston').checked)B.items.push(stationItem(station||src.folder||name,B.auto.ssize,lmode));
+ else if(station)B.stationText=station;
+ packBoard(gap);
+ S.boards.push(B);S.prefs.board=B.id;savePrefs();saveBoard(B);sel=-1;showTab('board');renderBoardUI();checkOverlap();
+ toast(`Placed ${shapes.length} tool${shapes.length===1?'':'s'} on a ${B.w} × ${B.h} mm board`)};
+$('#repack').onclick=()=>{if(!B.items.length){toast('Add some tools first');return}const gap=B.auto&&B.auto.gap!=null?B.auto.gap:8;if(packBoard(gap)){sel=-1;renderBoardUI();boardChanged()}};
+
+/* ---------- board labels: all tool labels on/off, station label ---------- */
+const isToolLabel=o=>o.kind==='label'&&!o.station&&o.att&&B.items.some(t=>t.id===o.att&&kindOf(t)==='tool');
+function renderLabelUI(){if(!B)return;$('#tlabels').checked=B.items.some(isToolLabel);const st=B.items.find(o=>o.station);$('#ston').checked=!!st;if(document.activeElement!==$('#sttext'))$('#sttext').value=st?st.text:(B.stationText||'')}
+function hideToolLabels(){const keep=[],stash=[];for(const o of B.items){if(isToolLabel(o)){const t=B.items.find(x=>x.id===o.att),a=-t.rot*Math.PI/180,dx=o.x-t.x,dy=o.y-t.y;stash.push({...o,_dx:dx*Math.cos(a)-dy*Math.sin(a),_dy:dx*Math.sin(a)+dy*Math.cos(a),_dr:o.rot-t.rot})}else keep.push(o)}B.items=keep;B.stash=stash;sel=-1}
+function showToolLabels(){
+ for(const o of B.stash||[]){const t=B.items.find(x=>x.id===o.att&&kindOf(x)==='tool');if(!t||B.items.some(x=>isToolLabel(x)&&x.att===t.id))continue;const a=t.rot*Math.PI/180,{_dx,_dy,_dr,...it}=o;it.x=t.x+_dx*Math.cos(a)-_dy*Math.sin(a);it.y=t.y+_dx*Math.sin(a)+_dy*Math.cos(a);it.rot=((t.rot+_dr)%360+360)%360;B.items.push(it)}
+ B.stash=[];const A=B.auto||{};
+ for(const t of B.items.filter(x=>kindOf(x)==='tool'))if(!B.items.some(x=>isToolLabel(x)&&x.att===t.id))B.items.push(nameLabel(t,{size:A.lsize||+$('#lbsize').value||8,mode:A.lmode||$('#lbmode').value,amt:+$('#lbamt').value||1,fit:true}))}
+$('#tlabels').onchange=()=>{if($('#tlabels').checked)showToolLabels();else hideToolLabels();renderSel();boardChanged()};
+function addStation(text){const A=B.auto||{},size=A.ssize||Math.max(10,Math.round((+$('#lbsize').value||8)*1.5)),it=stationItem(text,size,A.lmode||$('#lbmode').value,+$('#lbamt').value||1);
+ // make room along the top edge, and widen the board if the text is wider than it
+ const need=it.size*1.2+4,others=B.items.map(itemBox);const top=others.length?Math.min(...others.map(b=>b.y0)):1e9,dy=B.margin+need-top;
+ if(dy>0){for(const o of B.items)o.y+=dy;B.h=Math.ceil(B.h+dy)}
+ const lw=labelW(it)+4+2*B.margin;if(lw>B.w){const dx=(lw-B.w)/2;for(const o of B.items)o.x+=dx;B.w=Math.ceil(lw)}
+ it.x=B.w/2;B.items.push(it)}
+$('#ston').onchange=()=>{const st=B.items.find(o=>o.station);
+ if($('#ston').checked){if(!st)addStation($('#sttext').value.trim()||B.stationText||(B.auto&&B.auto.source)||B.name)}
+ else if(st){B.stationText=st.text;B.items=B.items.filter(o=>o!==st);sel=-1}
+ renderBoardUI();boardChanged()};
+$('#sttext').oninput=()=>{const v=$('#sttext').value,st=B.items.find(o=>o.station);B.stationText=v;if(st){st.text=v;if(B.items[sel]===st)$('#stext').value=v;boardChanged()}};
 
 let bScale=1,bOff=[0,0],overlaps=new Set();
 const bcv=$('#bcv'),bctx=bcv.getContext('2d');
@@ -741,7 +923,7 @@ bcv.addEventListener('keydown',e=>{if(sel<0)return;const it=B.items[sel],st=e.sh
 function removeSel(){const it=B.items[sel];if(!it)return;B.items=B.items.filter(o=>o!==it&&!(it.id&&o.att===it.id));sel=-1}
 const norm180=r=>{r=((r%360)+360)%360;return r>180?r-360:r};
 function renderSel(){const it=B&&B.items[sel];$('#selcard').hidden=!it;if(!it)return;const k=kindOf(it),s=shapeOf(it);
- $('#selname').textContent=k==='label'?'Label':k==='hole'?(it.kind==='slot'?'Finger slot':'Finger hole'):(s?s.name:'Missing shape');
+ $('#selname').textContent=k==='label'?(it.station?'Station label':'Label'):k==='hole'?(it.kind==='slot'?'Finger slot':'Finger hole'):(s?s.name:'Missing shape');
  document.querySelectorAll('#selcard [data-for]').forEach(el=>el.hidden=!el.dataset.for.split(' ').includes(k));
  const r=norm180(it.rot);$('#srot').value=Math.round(r*10)/10;$('#srotr').value=r;$('#srotv').textContent=(Math.round(r*10)/10)+'°';
  $('#sdepr').max=Math.max(1,B.t-1);$('#sdep').value=it.depth;$('#sdepr').value=it.depth;$('#sdepv').textContent=Math.min(it.depth,B.t-1)+' mm of '+B.t+' mm board';
