@@ -162,7 +162,7 @@ test('the shot diagrams in docs/ are the ones the app draws', () => {
   const fs = require('fs'), path = require('path');
   for (const s of c.LENS_SHOTS) {
     const file = path.join(__dirname, '..', '..', 'docs', 'lens-shots', `${s.id}.svg`);
-    assert.equal(fs.readFileSync(file, 'utf8'), c.shotSVG(s) + '\n', `regenerate with node docs/make-shot-diagrams.js (${s.id})`);
+    assert.equal(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), c.shotSVG(s) + '\n', `regenerate with node docs/make-shot-diagrams.js (${s.id})`);
   }
 });
 
@@ -207,5 +207,6 @@ test('quick mode: a missing corner plate is pointed out, and too few plates fail
 
 test('quick-mode diagram in docs/ is the one the app draws', () => {
   const fs = require('fs'), path = require('path');
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'lens-shots', 'plates.svg'), 'utf8'), c.platesSVG() + '\n');
+  // a Windows checkout may turn line ends into CRLF
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'lens-shots', 'plates.svg'), 'utf8').replace(/\r\n/g, '\n'), c.platesSVG() + '\n');
 });
