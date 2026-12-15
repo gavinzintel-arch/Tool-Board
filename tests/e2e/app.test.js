@@ -152,9 +152,10 @@ test('desktop app: uses the library folder, saves tool photos and saves files th
 test('installable app: works offline after the first visit', { skip: process.env.TBM_SKIP_OFFLINE === '1' && 'TBM_SKIP_OFFLINE is set' }, async () => {
   const { page, errors, context } = await open(browser, url + '/app/index.html');
   assert.equal(await page.getAttribute('link[rel=manifest]', 'href'), 'manifest.webmanifest');
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  // the service worker installs and caches the app shell
+  await page.evaluate(() => Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('service worker not ready after 20 s')), 20000))]));
   await page.reload();
-  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 20000 });
   await context.setOffline(true);
   await page.reload();
   await page.waitForFunction(() => window.__tbm && document.querySelector('#store').textContent.startsWith('Storage:'));
