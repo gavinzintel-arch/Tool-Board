@@ -2,7 +2,7 @@
 
 An app for designing 3D-printable tool boards (shadow boards) for work stations. It runs as a Windows program, as an app you install on a phone, tablet or computer, or in a web browser.
 
-You photograph a tool lying on a light panel or a sheet of paper. The app straightens the photo, traces the tool's outline at true size, and saves it to a shape library. You then lay saved shapes out on a board, add finger holes and labels, and export an STL to print. Boards bigger than your printer bed are split into pieces that lock together with dovetail joints.
+You photograph a tool lying on a light panel or a sheet of paper. The app straightens the photo, traces the tool's outline at true size, and saves it to a shape library, sorted into folders such as one per station. You then lay saved shapes out on a board by hand, or let the app **auto-generate** a board from a folder or from any tools you pick: it packs them onto a board sized to fit, adds a finger hole for each tool, name labels and a station or workcell label. Then you export an STL to print. Boards bigger than your printer bed are split into pieces that lock together with dovetail joints.
 
 It comes in three versions, all built from the same source:
 
@@ -56,7 +56,8 @@ Download `index.html` from this repository (or open the live version as a Claude
 
   | Path | Contents |
   | --- | --- |
-  | `shapes\<id>.json` | One file per saved shape: the traced outline in mm, name, clearance, depth and the background it was captured on. |
+  | `shapes\<id>.json` | One file per saved shape that isn't in a folder: the traced outline in mm, name, clearance, depth and the background it was captured on. |
+  | `shapes\<folder>\<id>.json` | Shapes in a tool folder. Each folder in the app is a subfolder here, so you can also sort shapes by moving their files between subfolders in Explorer while the app is closed. |
   | `images\<name>_<id>.jpg` | A colour photo of each tool, cropped from the straightened picture when the shape was saved. It is shown on the shape's Library card and deleted with the shape. |
   | `boards\<id>.json` | One file per board layout. |
   | `prefs.json` | Settings: background presets, calibration, defaults, print bed. |
@@ -116,7 +117,7 @@ npm run dist       # make the installer and portable .exe in desktop/dist/
 
 ## How to use it
 
-The app has three tabs: **Capture**, **Library** and **Board**.
+The app has three tabs: **Capture**, **Library** and **Board**. You can design boards by hand (sections 1, 2 and 4) or auto-generate them (section 3).
 
 ### 1. Capture a tool
 
@@ -139,9 +140,28 @@ The app has three tabs: **Capture**, **Library** and **Board**.
 The Library tab shows every saved shape at real size, with its length, clearance and pocket depth.
 
 - **Fix size:** type a shape's real length and press **Fix size** to rescale it without taking a new photo. Use this for shapes captured before calibration.
+- **Folders:** group tools, for example one folder per station or workcell. Type a folder name on a shape's card, or tick **Pick** on several cards, type a name under **Move picked tools to folder** and press **Move**. A new name makes a new folder; a blank name takes the tools out of their folder. **Show** filters the library to one folder, and **Rename** renames the folder shown. You can also type a folder next to **Save checked to library** on the Capture tab to save new shapes straight into it. In the desktop app each folder is a real subfolder of `shapes`; in the browser and installable app it is stored with each shape and included in the library backup.
+
+### 3. Auto-generate a board
+
+On the Library tab, **Auto-generate a board** builds a complete board in one step.
+
+1. **Tools from:** a folder, the tools you ticked with **Pick** (from any folders), or all tools. Choosing a folder in **Show** or picking tools selects them here.
+2. **Station / workcell label:** a large label along the top of the board. It starts as the folder's name; type over it for a custom name such as "Cell 12". Untick it to leave it off.
+3. **Name label under each tool:** on or off, with style (recessed or raised) and text height.
+4. **Finger holes:** a round hole or a slot, or none, and its width. Each hole is placed at the tool's balance point, across its top edge, so a finger can get under the tool. It is attached to the tool and moves with it.
+5. **Space between tools**, **Edge margin** and **Thickness**.
+6. Press **Generate board**. Each tool is turned so its long side is horizontal, the tools are packed tightly, and the board is sized to fit them, preferring a size that fits the print bed in one piece. The new board opens on the Board tab, named after the station label, and can be edited like any other.
+
+On the Board tab, the **Board labels** card works on every board:
+
+- **Tool name labels** turns all the tools' name labels off or on at once. Labels you edited are kept while hidden and come back in the same place; tools without one get a new name label.
+- **Station / workcell label** adds or removes the station label and edits its text. Adding it makes room along the top edge if needed.
+
+**Pack & size board** re-packs the tools on the current board (with their holes and labels) and resizes the board to fit, for example after adding tools or turning labels on.
 - **Back up library (.json)** and **Restore:** save and reload the whole library as a file.
 
-### 3. Design the board
+### 4. Design the board
 
 1. **Board settings:** name, width, height, thickness and edge margin. **New board** and **Delete board** manage several saved boards.
 2. **Add tools** from the library list. Drag them into place, or use **Auto-arrange**, then **Shrink board to fit**.
@@ -157,7 +177,7 @@ The Library tab shows every saved shape at real size, with its length, clearance
 
 In the board view, the shaded area is the pocket including clearance and the dark line is the traced tool. Pockets that overlap merge into one cavity.
 
-### 4. Export
+### 5. Export
 
 - **Export STL:** a binary STL of the board, in millimetres, with a 3D preview. A board that fits the bed exports as one STL. A board split into pieces exports as one `.zip` with an STL per piece, named after the piece.
 - **Export SVG (1:1):** the outlines at true size. Print it at 100% scale and lay the tools on it to check the fit before printing the board.
@@ -169,6 +189,8 @@ In the board view, the shaded area is the pocket including clearance and the dar
 - **Background presets:** 550 × 550 mm light panel, Letter, Legal, Tabloid, A4, A3, and your own saved sizes.
 - **Shadow rejection on paper:** separates the dark tool from the lighter gray shadow around it.
 - **Scale calibration:** correct the scale from one tool's known length, saved per background.
+- **Auto-generate:** a board from a folder or any picked tools, packed and sized to fit, with finger holes, an on/off switch for all name labels, and a station or workcell label.
+- **Tool folders:** group shapes by station or workcell; real subfolders in the desktop app.
 - **Shape library:** exact traced outlines at real size, with per-shape clearance and pocket depth, **Fix size** rescaling, and JSON backup and restore.
 - **Three versions:** browser, installable offline app for phones and desktops, and a Windows `.exe` that keeps the library, boards and tool photos as files in a folder.
 - **Board layout:** drag, 1° rotation, flip, duplicate, auto-arrange and shrink to fit.
@@ -193,6 +215,9 @@ In the board view, the shaded area is the pocket including clearance and the dar
 
 ## Known limits
 
+- **Auto-generate packs bounding boxes.** Each tool, with its hole and label, takes a rectangle, so oddly shaped tools such as an L-shaped hex key leave some unused space. Drag tools closer by hand if you want a tighter board, then press **Shrink board to fit**.
+- **Finger holes go on the top edge at the balance point.** For some tools a different spot grips better; drag the hole, or select it and change its size.
+
 - **Holes inside a tool are filled solid.** The ring end of a box wrench, for example, becomes part of the pocket rather than leaving a post in the middle.
 - **Tall tools look bigger** if the camera is close, because their top surface is nearer the lens. Shoot from as far away as possible and zoom in.
 - **The scale depends on the corner handles** sitting exactly on the corners of the white area, particularly on the square light panel.
@@ -204,6 +229,11 @@ In the board view, the shaded area is the pocket including clearance and the dar
 - **Tool photos are saved only by the desktop app.** The browser and installable app keep outlines only, because browser storage is too small for photos.
 - **The desktop app is Windows-only as released.** Electron can also build for macOS and Linux, but no builds are published for them.
 - A custom preset saved earlier under the light panel name overrides the built-in 550 × 550 mm size until you save it again with the new numbers.
+
+## Version history
+
+- **1.0.1:** tool folders, auto-generate a board from a folder or picked tools (packing, board sizing, finger holes, name labels, station or workcell label), the **Board labels** card with one switch for all tool labels, and **Pack & size board**.
+- **1.0.0:** first release: capture, library, board design, tiling with dovetails, and the browser, installable and Windows desktop versions.
 
 ## License
 

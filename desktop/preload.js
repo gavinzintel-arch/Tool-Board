@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('tbmDesktop', {
   deleteShape: id => ipcRenderer.invoke('lib:deleteShape', id),
   saveBoard: b => ipcRenderer.invoke('lib:saveBoard', b),
   deleteBoard: id => ipcRenderer.invoke('lib:deleteBoard', id),
+  makeFolder: name => ipcRenderer.invoke('lib:makeFolder', name),
+  removeFolder: name => ipcRenderer.invoke('lib:removeFolder', name),
   savePrefs: p => ipcRenderer.invoke('lib:savePrefs', p),
   savePhoto: (id, name, dataUrl) => ipcRenderer.invoke('lib:savePhoto', id, name, dataUrl),
   photoURL: rel => 'tbmlib://lib/' + String(rel).split('/').map(encodeURIComponent).join('/'),

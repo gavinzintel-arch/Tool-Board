@@ -42,6 +42,19 @@ let win = null;
 // ---------- helpers ----------
 const fileId = id => String(id).replace(/[^A-Za-z0-9_-]/g, c => '~' + c.charCodeAt(0).toString(16));
 const safeName = s => String(s || 'tool').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'tool';
+// A tool folder (group) is a subfolder of shapes\. '' means no folder (shapes\ itself).
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+function folderDir(name) {
+  let d = String(name || '').replace(/[<>:"/\\|?*\x00-\x1f]+/g, '').trim().replace(/[. ]+$/, '').slice(0, 60).trim();
+  if (RESERVED.test(d)) d += '_';
+  return d;
+}
+async function shapeDirs(dir) {
+  const root = path.join(dir, 'shapes');
+  let ents = [];
+  try { ents = await fs.readdir(root, { withFileTypes: true }); } catch { return []; }
+  return ents.filter(e => e.isDirectory()).map(e => e.name);
+}
 
 async function readConfig() {
   try { return JSON.parse(await fs.readFile(CONFIG(), 'utf8')); } catch { return {}; }
@@ -70,19 +83,36 @@ async function readJsonDir(dir) {
   }
   return out;
 }
+async function readShapes(dir) {
+  // where the file sits decides its folder, so moving files between folders in Explorer works
+  const shapes = (await readJsonDir(path.join(dir, 'shapes'))).map(s => ({ ...s, folder: '' }));
+  const folders = []; // empty folders; the rest show up through their shapes
+  for (const f of await shapeDirs(dir)) {
+    const inF = await readJsonDir(path.join(dir, 'shapes', f));
+    for (const s of inF) shapes.push({ ...s, folder: folderDir(s.folder) === f ? s.folder : f });
+    if (!inF.length) folders.push(f);
+  }
+  return { shapes, folders };
+}
 async function load(dir) {
   await ensure(dir);
-  const shapes = (await readJsonDir(path.join(dir, 'shapes'))).sort((a, b) => (a.created || 0) - (b.created || 0));
+  const { shapes, folders } = await readShapes(dir);
+  shapes.sort((a, b) => (a.created || 0) - (b.created || 0));
   const boards = (await readJsonDir(path.join(dir, 'boards'))).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   let prefs = {};
   try { prefs = JSON.parse(await fs.readFile(path.join(dir, 'prefs.json'), 'utf8')); } catch {}
-  return { folder: dir, shapes, boards, prefs, portable: !!PORTABLE_DIR };
+  return { folder: dir, shapes, folders, boards, prefs, portable: !!PORTABLE_DIR };
 }
 async function isEmptyLibrary(dir) {
   for (const d of ['shapes', 'boards']) {
-    try { if ((await fs.readdir(path.join(dir, d))).some(n => n.endsWith('.json'))) return false; } catch {}
+    try { if ((await fs.readdir(path.join(dir, d), { recursive: true })).some(n => n.endsWith('.json'))) return false; } catch {}
   }
   return true;
+}
+// Every place a shape file with this id could be: shapes\ and each folder in it.
+async function shapeFiles(id) {
+  const name = fileId(id) + '.json';
+  return [path.join(folder, 'shapes', name), ...(await shapeDirs(folder)).map(f => path.join(folder, 'shapes', f, name))];
 }
 // Resolve a path inside the library folder, refusing anything that points outside it.
 function inside(rel) {
@@ -105,15 +135,31 @@ ipcMain.handle('lib:load', async () => {
 });
 
 ipcMain.handle('lib:saveShape', async (_e, s) => {
-  await writeAtomic(path.join(folder, 'shapes', fileId(s.id) + '.json'), JSON.stringify(s, null, 1));
+  const sub = folderDir(s.folder);
+  const dir = path.join(folder, 'shapes', sub);
+  await fs.mkdir(dir, { recursive: true });
+  const target = path.join(dir, fileId(s.id) + '.json');
+  await writeAtomic(target, JSON.stringify(s, null, 1));
+  // the shape may have moved to another folder: remove the old copy
+  for (const f of await shapeFiles(s.id)) if (path.resolve(f) !== path.resolve(target)) await fs.rm(f, { force: true });
 });
 ipcMain.handle('lib:deleteShape', async (_e, id) => {
-  const f = path.join(folder, 'shapes', fileId(id) + '.json');
-  try {
-    const s = JSON.parse(await fs.readFile(f, 'utf8'));
-    if (s.photo) await fs.rm(inside(s.photo), { force: true });
-  } catch {}
-  await fs.rm(f, { force: true });
+  for (const f of await shapeFiles(id)) {
+    try {
+      const s = JSON.parse(await fs.readFile(f, 'utf8'));
+      if (s.photo) await fs.rm(inside(s.photo), { force: true });
+    } catch {}
+    await fs.rm(f, { force: true });
+  }
+});
+ipcMain.handle('lib:makeFolder', async (_e, name) => {
+  const sub = folderDir(name);
+  if (sub) await fs.mkdir(path.join(folder, 'shapes', sub), { recursive: true });
+});
+ipcMain.handle('lib:removeFolder', async (_e, name) => {
+  const sub = folderDir(name);
+  if (!sub) return;
+  try { await fs.rmdir(path.join(folder, 'shapes', sub)); } catch {} // only if empty
 });
 ipcMain.handle('lib:saveBoard', async (_e, b) => {
   await writeAtomic(path.join(folder, 'boards', fileId(b.id) + '.json'), JSON.stringify(b, null, 1));
