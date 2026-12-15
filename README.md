@@ -272,6 +272,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 
 ## Version history
 
+- **1.0.2:** no changes to how the app works. The source is split into modules (`src/`), the desktop app's folder storage moved into `desktop/library.js`, and automated tests run on every change.
 - **1.0.1:** tool folders, auto-generate a board from a folder or picked tools (packing, board sizing, finger holes, name labels, station or workcell label), the **Board labels** card with one switch for all tool labels, and **Pack & size board**.
 - **1.0.0:** first release: capture, library, board design, tiling with dovetails, and the browser, installable and Windows desktop versions.
 
