@@ -20,8 +20,9 @@ $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);
   C.img=c;C.iw=w;C.ih=h;C.src=x.getImageData(0,0,w,h).data;C.flat=null;C.shapes=[];
   $('#stageempty').hidden=true;$('#autocorners').disabled=false;
-  C.quad=findCorners();setView('photo');
-  if(C.quad.auto){warp();setView('flat')}
+  C.quad=findCorners();detectPlate();setView('photo');
+  if(C.quad.auto||C.plate){warp();setView('flat')}
+  if(C.plate)toast(`Calibration plate found (${C.plate.n} holes): scale set from the plate`)
  }catch(err){toast('Could not open that image');console.error(err)}};
 
 function findCorners(){
@@ -53,14 +54,30 @@ function findCorners(){
 function orderQuad(q){const cx=q.reduce((a,p)=>a+p[0],0)/4,cy=q.reduce((a,p)=>a+p[1],0)/4;q=q.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));let s=0;q.forEach((p,i)=>{if(p[0]+p[1]<q[s][0]+q[s][1])s=i});return q.slice(s).concat(q.slice(0,s))}
 $('#autocorners').onclick=()=>{if(!C.img)return;C.quad=findCorners();if(!C.quad.auto)toast('Could not find the white area; place the corners by hand');setView('photo');if(C.quad.auto)warp()};
 
-function warp(){
- if(!C.img)return;
- const q=orderQuad(C.quad.pts);C.quad.pts=q;
- let W=+$('#bgw').value,Hm=+$('#bgh').value;if(!(W>0&&Hm>0))return;const cf=calFactor();W*=cf;Hm*=cf;
+function detectPlate(){C.plate=null;if(C.src&&$('#useplate').checked)C.plate=findPlate(greyOf(C.src,C.iw,C.ih),C.iw,C.ih);renderPlate()}
+function renderPlate(){const el=$('#platestat');if(!C.img||!$('#useplate').checked){el.textContent='';return}
+ el.textContent=C.plate?`Plate found: ${C.plate.n} holes, fitted to within ${C.plate.err.toFixed(2)} mm. The scale and straightening come from the plate; the corner handles only mark the area to trace.`:'No plate found in this photo, so the corner handles and background size set the scale.'}
+/* how the straightened view maps to the photo: from the calibration plate when there is one, otherwise from the corners */
+function warpFrame(q){
+ const P=C.plate&&$('#useplate').checked?C.plate:null;
+ if(P){const Hi=m3inv(P.H),Q=q.map(p=>hApply(Hi,p[0],p[1])),th=Math.atan2(Q[1][1]-Q[0][1],Q[1][0]-Q[0][0]),c=Math.cos(th),s=Math.sin(th);
+  // turn the plate's frame so the traced area's top edge is level, then put its corner at 0,0
+  const rot=p=>[p[0]*c+p[1]*s,-p[0]*s+p[1]*c],R=Q.map(rot),xs=R.map(p=>p[0]),ys=R.map(p=>p[1]);
+  const x0=Math.min(...xs),y0=Math.min(...ys),W=Math.max(...xs)-x0,Hm=Math.max(...ys)-y0;
+  if(W>20&&Hm>20&&W<5000&&Hm<5000){const res=Math.min(4,Math.sqrt(5e6/(W*Hm))),ow=Math.round(W*res),oh=Math.round(Hm*res);
+   const H=m3mul(m3mul(P.H,[c,-s,0,s,c,0,0,0,1]),[1/res,0,x0,0,1/res,y0,0,0,1]),g=3;
+   const plate=[[-g,-g],[PLATE.w+g,-g],[PLATE.w+g,PLATE.h+g],[-g,PLATE.h+g]].map(p=>{const r=rot(p);return[r[0]-x0,r[1]-y0]});
+   return{W,Hm,res,ow,oh,H,plate}}}
+ let W=+$('#bgw').value,Hm=+$('#bgh').value;if(!(W>0&&Hm>0))return null;const cf=calFactor();W*=cf;Hm*=cf;
  const top=(Math.hypot(q[1][0]-q[0][0],q[1][1]-q[0][1])+Math.hypot(q[2][0]-q[3][0],q[2][1]-q[3][1]))/2,side=(Math.hypot(q[3][0]-q[0][0],q[3][1]-q[0][1])+Math.hypot(q[2][0]-q[1][0],q[2][1]-q[1][1]))/2;
  if((top>side)!==(W>Hm)&&W!==Hm)[W,Hm]=[Hm,W];
  const res=Math.min(4,Math.sqrt(5e6/(W*Hm))),ow=Math.round(W*res),oh=Math.round(Hm*res);
- const H=homography([[0,0],[ow,0],[ow,oh],[0,oh]],q);
+ return{W,Hm,res,ow,oh,H:homography([[0,0],[ow,0],[ow,oh],[0,oh]],q),plate:null};
+}
+function warp(){
+ if(!C.img)return;
+ const q=orderQuad(C.quad.pts);C.quad.pts=q;
+ const fr=warpFrame(q);if(!fr)return;const{W,Hm,res,ow,oh,H}=fr;
  const g=new Uint8Array(ow*oh),src=C.src,iw=C.iw,ih=C.ih;
  for(let v=0;v<oh;v++)for(let u=0;u<ow;u++){const X=u+.5,Y=v+.5,wq=H[6]*X+H[7]*Y+H[8];let x=(H[0]*X+H[1]*Y+H[2])/wq-.5,y=(H[3]*X+H[4]*Y+H[5])/wq-.5;
   if(x<0)x=0;if(y<0)y=0;if(x>iw-1.001)x=iw-1.001;if(y>ih-1.001)y=ih-1.001;const x0=x|0,y0=y|0,fx=x-x0,fy=y-y0,i=(y0*iw+x0)*4,j=i+iw*4;
@@ -82,7 +99,7 @@ function warp(){
  const img=new ImageData(ow,oh);for(let i=0;i<g.length;i++){img.data[i*4]=img.data[i*4+1]=img.data[i*4+2]=g[i];img.data[i*4+3]=255}
  const fc=document.createElement('canvas');fc.width=ow;fc.height=oh;fc.getContext('2d').putImageData(img,0,0);
  const firstTime=!C.flat;
- C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H};
+ C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H,plate:fr.plate};
  if(firstTime||!S.prefs.manualThr){$('#thr').value=auto.toFixed(2)}
  labels();processFlat();drawStage();
 }
@@ -90,6 +107,8 @@ function processFlat(){
  const F=C.flat,p=params(),{w,h,res,n}=F;
  const dark=new Uint8Array(w*h),mg=Math.round(p.margin*res);
  for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++)dark[y*w+x]=n[y*w+x]<p.thr?1:0;
+ if(F.plate){const pl=F.plate,xs=pl.map(q=>q[0]*res),ys=pl.map(q=>q[1]*res);// the plate itself is not a tool
+  for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(h,Math.ceil(Math.max(...ys)));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(w,Math.ceil(Math.max(...xs)));x++)if(inPoly((x+.5)/res,(y+.5)/res,pl))dark[y*w+x]=0}
  const sr=Math.round(p.smooth*res);
  if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5?1:0}
  {const ov=new ImageData(w,h),d=ov.data,top=$('#shadow').checked?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
@@ -122,7 +141,7 @@ function renderFound(){
  $('#foundwrap').hidden=!C.flat;
  $('#found').innerHTML=C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm</div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>';
  $('#found').querySelectorAll('.fitem').forEach(el=>{const s=C.shapes[+el.dataset.i];el.querySelector('input[type=checkbox]').onchange=e=>{s.on=e.target.checked;el.classList.toggle('on',s.on);drawStage()};el.querySelector('input[type=text]').oninput=e=>{s.name=e.target.value};
-  el.querySelector('[data-calbtn]').onclick=()=>{const real=+el.querySelector('[data-cal]').value,meas=feret(s.abs);if(!(real>0)||!(meas>0)){toast('Type the tool\'s real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; check the corners and background size first');return}
+  el.querySelector('[data-calbtn]').onclick=()=>{const real=+el.querySelector('[data-cal]').value,meas=feret(s.abs);if(C.flat.plate){toast('The calibration plate sets the scale in this photo. Untick "Use the plate" to calibrate the corners instead');return}if(!(real>0)||!(meas>0)){toast('Type the tool\'s real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; check the corners and background size first');return}
    const k=$('#preset').value;S.prefs.cal={...(S.prefs.cal||{}),[k]:calFactor()*f};savePrefs();warp();renderCal();toast(`Scale corrected by ${((f-1)*100).toFixed(2)}% and saved for this background`)}});
 }
 function toolPhoto(s){ // colour crop of the straightened photo around one outline, as a JPEG data URL
@@ -160,6 +179,7 @@ function drawStage(){
   const sc=box/C.iw;stageScale=sc;cv.width=Math.round(box*dpr);cv.height=Math.round(C.ih*sc*dpr);cv.style.height=(C.ih*sc)+'px';
   ctx.setTransform(dpr*sc,0,0,dpr*sc,0,0);ctx.drawImage(C.img,0,0);
   const q=C.quad.pts;ctx.lineWidth=2/sc;ctx.strokeStyle='#b8f5d0';ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke();
+  if(C.plate&&$('#useplate').checked){ctx.strokeStyle='#e0483e';ctx.lineWidth=2/sc;for(const h of C.plate.holes){ctx.beginPath();ctx.arc(h[0],h[1],6/sc,0,7);ctx.stroke()}}
   q.forEach((p,i)=>{ctx.beginPath();ctx.arc(p[0],p[1],11/sc,0,7);ctx.fillStyle=C.drag===i?'#fff':'rgba(184,245,208,.35)';ctx.fill();ctx.lineWidth=2.5/sc;ctx.strokeStyle='#b8f5d0';ctx.stroke();ctx.beginPath();ctx.arc(p[0],p[1],1.5/sc,0,7);ctx.fillStyle='#000';ctx.fill()});
   if(C.drag>=0){ // loupe
    const p=q[C.drag],L=150/sc,Z=4;ctx.setTransform(dpr,0,0,dpr,0,0);const lx=p[0]*sc<box/2?box-170:20,ly=16;
@@ -174,7 +194,9 @@ function drawStage(){
  ctx.setTransform(dpr*sc,0,0,dpr*sc,0,0);
  ctx.strokeStyle='rgba(120,120,120,.35)';ctx.lineWidth=0.3;ctx.beginPath();for(let x=10;x<F.W;x+=10){ctx.moveTo(x,0);ctx.lineTo(x,F.H)}for(let y=10;y<F.H;y+=10){ctx.moveTo(0,y);ctx.lineTo(F.W,y)}ctx.stroke();
  const clr=+$('#clr').value,mg=+$('#margin').value;
- ctx.setLineDash([2,2]);ctx.strokeStyle='rgba(224,72,62,.7)';ctx.lineWidth=0.5;ctx.strokeRect(mg,mg,F.W-2*mg,F.H-2*mg);ctx.setLineDash([]);
+ ctx.setLineDash([2,2]);ctx.strokeStyle='rgba(224,72,62,.7)';ctx.lineWidth=0.5;ctx.strokeRect(mg,mg,F.W-2*mg,F.H-2*mg);
+ if(F.plate){ctx.strokeStyle='rgba(60,120,220,.9)';ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.beginPath();F.plate.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke()}
+ ctx.setLineDash([]);
  C.shapes.forEach((s,i)=>{ctx.beginPath();s.abs.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
   if(s.on){ctx.lineJoin='round';ctx.lineWidth=clr*2;ctx.strokeStyle='rgba(184,245,208,.55)';if(clr>0)ctx.stroke();ctx.fillStyle='rgba(184,245,208,.25)';ctx.fill()}
   ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.strokeStyle=s.on?'#1d8f55':'#e0483e';ctx.stroke();
@@ -189,3 +211,4 @@ const endDrag=()=>{if(C.drag>=0){C.drag=-1;C.quad.auto=true;drawStage()}};
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 new ResizeObserver(()=>{drawStage();drawBoard()}).observe(document.body);
 
+$('#useplate').onchange=()=>{S.prefs.usePlate=$('#useplate').checked;savePrefs();if(!C.img)return;if($('#useplate').checked&&!C.plate)detectPlate();else renderPlate();warp();setView(C.view)};
