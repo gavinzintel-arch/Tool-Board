@@ -148,8 +148,7 @@ test('desktop app: uses the library folder, saves tool photos and saves files th
   await context.close();
 });
 
-// Set TBM_SKIP_OFFLINE=1 where Chromium cannot run service workers (some sandboxes).
-test('installable app: works offline after the first visit', { skip: process.env.TBM_SKIP_OFFLINE === '1' && 'TBM_SKIP_OFFLINE is set' }, async () => {
+test('installable app: works offline after the first visit', async () => {
   const { page, errors, context } = await open(browser, url + '/app/index.html');
   assert.equal(await page.getAttribute('link[rel=manifest]', 'href'), 'manifest.webmanifest');
   // the service worker installs and caches the app shell
