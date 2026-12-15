@@ -6,6 +6,7 @@ js/geometry.js
 js/storage.js
 js/ui.js
 js/presets.js
+js/calplate.js
 js/capture.js
 js/library.js
 js/folders.js

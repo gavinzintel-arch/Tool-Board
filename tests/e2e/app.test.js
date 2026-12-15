@@ -65,6 +65,34 @@ test('capture: tools in a photo are traced at their true size', async () => {
   await context.close();
 });
 
+test('capture: the calibration plate sets the scale, even when the panel edge glows', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  const sizes = async () => page.evaluate(() => window.__tbm.C.shapes.map(s => ({ w: s.w, h: s.h, cx: s.cx })).sort((a, b) => a.cx - b.cx));
+  // the glow makes the lit area look 2% bigger than 550 mm, so the corners alone measure tools 2% short
+  const tools = [{ x: 330, y: 150, w: 200, h: 40 }, { x: 400, y: 380, w: 100, h: 100 }];
+  await page.setInputFiles('#file', { name: 'plate.png', mimeType: 'image/png', buffer: await makePhoto(page, tools, { plate: { x: 150, y: 400, rot: -88 }, glow: 5.5 }) });
+  await page.waitForFunction(() => window.__tbm.C.flat && window.__tbm.C.flat.plate && window.__tbm.C.shapes.length === 2, null, { timeout: 30000 });
+  assert.match(await page.textContent('#platestat'), /Plate found: 35 holes/);
+  let s = await sizes();
+  assert.ok(near(s[0].w, 200, 0.6) && near(s[0].h, 40, 0.6), `with the plate: ${JSON.stringify(s)}`);
+  assert.ok(near(s[1].w, 100, 0.6) && near(s[1].h, 100, 0.6), `with the plate: ${JSON.stringify(s)}`);
+  // without it, the glow shows
+  await page.uncheck('#useplate');
+  await page.waitForFunction(() => !window.__tbm.C.flat.plate);
+  // (and the plate itself is traced as one more outline)
+  const long = (await sizes()).find(t => near(t.h, 40, 3));
+  assert.ok(long && long.w < 198, `without the plate the glow makes tools look short: ${JSON.stringify(long)}`);
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('tbm.prefs')) || {}).usePlate === false); // the setting is saved
+  await page.check('#useplate');
+  await page.waitForFunction(() => window.__tbm.C.flat.plate);
+  // the plate's STL downloads from the Capture tab
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#plstl')]);
+  assert.equal(dl.suggestedFilename(), 'calibration-plate-140x100mm-v1.stl');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('library, auto-generate and STL: a watertight board from captured tools', async () => {
   const { page, errors, context } = await open(browser, url + '/app/index.html');
   await captureTools(page);

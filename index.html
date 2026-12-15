@@ -119,6 +119,13 @@ code{overflow-wrap:anywhere}
     <p class="hint" id="calhint"></p>
    </div>
    <div class="card">
+    <h2>Calibration plate</h2>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px"><input type="checkbox" id="useplate" checked style="width:22px;height:22px"> Use the plate when it's in the photo</label>
+    <p class="hint">For the most accurate sizes, print the plate once in black or dark filament at 100% infill and lay it in a corner of the light panel in every photo. The app finds its holes and sets the scale and straightening from them, so glow and the corner handles don't affect the size.</p>
+    <p class="hint" id="platestat"></p>
+    <div class="row"><button class="sm" id="plstl">Download plate STL</button></div>
+   </div>
+   <div class="card">
     <h2>Outline detection</h2>
     <label for="thr">Darkness cut-off <span id="thrv"></span></label>
     <input type="range" id="thr" min="0.1" max="0.95" step="0.01" value="0.5">
@@ -458,6 +465,105 @@ $('#savepreset').onclick=()=>{const id=$('#preset').value,w=+$('#bgw').value,h=+
  savePrefs();renderPresets()};
 $('#delpreset').onclick=()=>{const id=$('#preset').value;S.prefs.userPresets=(S.prefs.userPresets||[]).filter(p=>p.id!==id);S.prefs.preset='panel';savePrefs();renderPresets()};
 
+/* ---------- calibration plate ----------
+   A flat, opaque plate with holes at exact spacing, printed once and laid on the light panel in every photo.
+   On the panel the holes show as bright dots in a dark shape. Their centres are found in the photo and fitted
+   with a homography, which sets the scale and straightens the photo. Glow spreads every hole evenly, so it
+   moves each hole's edge but not its centre. The hole at grid position 0,0 is bigger, to find the grid's corner. */
+const PLATE={w:140,h:100,t:2,r:4,cols:7,rows:5,pitch:20,edge:10,hole:5,mark:9,ver:1};
+const PLATE_NAME=`calibration-plate-${PLATE.w}x${PLATE.h}mm-v${PLATE.ver}`;
+function plateHoles(){const P=PLATE,o=[];for(let j=0;j<P.rows;j++)for(let i=0;i<P.cols;i++)o.push({i,j,x:P.edge+i*P.pitch,y:P.edge+j*P.pitch,d:i||j?P.hole:P.mark});return o}
+/* the plate as a watertight triangle mesh in mm, z up; looking down on it the big hole is top left */
+function plateTris(){
+ const P=PLATE,seg=10,n=72,outer=[],tris=[];
+ for(const[cx,cy,a0]of[[P.w-P.r,P.r,-90],[P.w-P.r,P.h-P.r,0],[P.r,P.h-P.r,90],[P.r,P.r,180]])for(let k=0;k<=seg;k++){const a=(a0+90*k/seg)*Math.PI/180;outer.push([cx+P.r*Math.cos(a),cy+P.r*Math.sin(a)])}
+ const holes=plateHoles().map(h=>{const r=[];for(let k=0;k<n;k++){const a=-2*Math.PI*k/n;r.push([h.x+h.d/2*Math.cos(a),P.h-h.y+h.d/2*Math.sin(a)])}return r});
+ const tri=(a,b,c,nv)=>{const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];const d=(uy*vz-uz*vy)*nv[0]+(uz*vx-ux*vz)*nv[1]+(ux*vy-uy*vx)*nv[2];if(d<0)tris.push(a,c,b);else tris.push(a,b,c)};
+ const flat=[],hi=[];for(const p of outer)flat.push(p[0],p[1]);for(const r of holes){hi.push(flat.length/2);for(const p of r)flat.push(p[0],p[1])}
+ const idx=earcut(flat,hi);
+ for(let i=0;i<idx.length;i+=3){const P3=(k,z)=>[flat[idx[k]*2],flat[idx[k]*2+1],z];tri(P3(i,P.t),P3(i+1,P.t),P3(i+2,P.t),[0,0,1]);tri(P3(i,0),P3(i+1,0),P3(i+2,0),[0,0,-1])}
+ const walls=(r,out)=>{const cx=r.reduce((s,p)=>s+p[0],0)/r.length,cy=r.reduce((s,p)=>s+p[1],0)/r.length;
+  for(let k=0;k<r.length;k++){const a=r[k],b=r[(k+1)%r.length],mx=(a[0]+b[0])/2-cx,my=(a[1]+b[1])/2-cy;let nx=b[1]-a[1],ny=a[0]-b[0];if((nx*mx+ny*my>0)!==out){nx=-nx;ny=-ny}
+   const nv=[nx,ny,0];tri([a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],P.t],nv);tri([a[0],a[1],0],[b[0],b[1],P.t],[a[0],a[1],P.t],nv)}};
+ walls(outer,true);for(const r of holes)walls(r,false);
+ return tris;
+}
+
+/* ---------- finding the plate in a photo ---------- */
+function m3mul(A,B){const o=new Array(9);for(let r=0;r<3;r++)for(let c=0;c<3;c++)o[r*3+c]=A[r*3]*B[c]+A[r*3+1]*B[3+c]+A[r*3+2]*B[6+c];return o}
+function m3inv(m){const[a,b,c,d,e,f,g,h,i]=m,A=e*i-f*h,B=-(d*i-f*g),Cc=d*h-e*g,det=a*A+b*B+c*Cc;
+ return[A/det,-(b*i-c*h)/det,(b*f-c*e)/det,B/det,(a*i-c*g)/det,-(a*f-c*d)/det,Cc/det,-(a*h-b*g)/det,(a*e-b*d)/det]}
+const hApply=(H,x,y)=>{const w=H[6]*x+H[7]*y+H[8];return[(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
+/* least-squares homography mapping src points onto dst points (4 or more), with both sets normalised first */
+function fitHomography(src,dst){
+ const norm=pts=>{const n=pts.length,cx=pts.reduce((s,p)=>s+p[0],0)/n,cy=pts.reduce((s,p)=>s+p[1],0)/n;const d=pts.reduce((s,p)=>s+Math.hypot(p[0]-cx,p[1]-cy),0)/n||1,k=Math.SQRT2/d;return[k,0,-k*cx,0,k,-k*cy,0,0,1]};
+ const Ts=norm(src),Td=norm(dst),M=Array.from({length:8},()=>new Array(8).fill(0)),v=new Array(8).fill(0);
+ for(let n=0;n<src.length;n++){const[x,y]=hApply(Ts,src[n][0],src[n][1]),[u,w]=hApply(Td,dst[n][0],dst[n][1]);
+  for(const[row,b]of[[[x,y,1,0,0,0,-u*x,-u*y],u],[[0,0,0,x,y,1,-w*x,-w*y],w]])for(let i=0;i<8;i++){v[i]+=row[i]*b;for(let j=0;j<8;j++)M[i][j]+=row[i]*row[j]}}
+ const h=solve(M,v);if(h.some(q=>!isFinite(q)))return null;
+ const Hn=[...h,1],H=m3mul(m3inv(Td),m3mul(Hn,Ts));return H.map(q=>q/H[8]);
+}
+/* bright blobs closed in by dark: candidate holes, with their pixel centroids */
+function brightBlobs(g,w,h,t,maxA){
+ const lab=new Int32Array(w*h),q=new Int32Array(w*h),out=[];let id=0;
+ for(let s=0;s<w*h;s++){if(g[s]<=t||lab[s])continue;id++;let qh=0,qt=0,sx=0,sy=0,x0=w,x1=0,y0=h,y1=0,edge=false;q[qt++]=s;lab[s]=id;
+  while(qh<qt){const p=q[qh++],x=p%w,y=(p/w)|0;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(x===0||y===0||x===w-1||y===h-1)edge=true;
+   if(x>0&&!lab[p-1]&&g[p-1]>t){lab[p-1]=id;q[qt++]=p-1}if(x<w-1&&!lab[p+1]&&g[p+1]>t){lab[p+1]=id;q[qt++]=p+1}if(y>0&&!lab[p-w]&&g[p-w]>t){lab[p-w]=id;q[qt++]=p-w}if(y<h-1&&!lab[p+w]&&g[p+w]>t){lab[p+w]=id;q[qt++]=p+w}}
+  if(edge||qt>maxA||qt<6)continue;const bw=x1-x0+1,bh=y1-y0+1,fill=qt/(bw*bh),asp=Math.max(bw,bh)/Math.min(bw,bh);
+  if(fill<0.5||fill>0.98||asp>3)continue;
+  out.push({x:sx/qt+0.5,y:sy/qt+0.5,area:qt,x0,x1,y0,y1})}
+ return out;
+}
+/* finds the plate's grid among the blobs: returns the matched holes, each with its grid position */
+function matchPlate(bl){
+ const P=PLATE,ratio=(P.mark/P.hole)**2,N=P.cols*P.rows;if(bl.length<N*0.8)return null;
+ const near=(p,tol,set)=>{let bi=-1,bd=tol;for(let k=0;k<set.length;k++){const d=Math.hypot(set[k].x-p[0],set[k].y-p[1]);if(d<bd){bd=d;bi=k}}return bi};
+ let best=null;
+ for(const M of bl){
+  const sm=bl.filter(b=>b!==M&&M.area/b.area>ratio*0.45&&M.area/b.area<ratio*2.5);if(sm.length<N*0.8-1)continue;
+  const nb=sm.map(b=>({b,d:Math.hypot(b.x-M.x,b.y-M.y)})).sort((a,b)=>a.d-b.d).slice(0,6);
+  for(const A of nb)for(const Bn of nb){if(A===Bn)continue;const ux=A.b.x-M.x,uy=A.b.y-M.y,vx=Bn.b.x-M.x,vy=Bn.b.y-M.y,cr=ux*vy-uy*vx;
+   if(Math.abs(cr)<0.5*A.d*Bn.d||A.d/Bn.d>1.8||Bn.d/A.d>1.8)continue;
+   // grid model: i along u (the long side), j along v; refined into a homography as holes are matched
+   let H=[ux,vx,M.x,uy,vy,M.y,0,0,1],got=null;const tol=0.3*Math.min(A.d,Bn.d),pool=[M,...sm];
+   for(let pass=0;pass<5;pass++){
+    const taken=new Map();// each hole matches one grid point: the closest
+    for(let j=0;j<P.rows;j++)for(let i=0;i<P.cols;i++){const p=hApply(H,i,j),k=near(p,tol,pool);if(k<0)continue;const b=pool[k];if((b===M)!==(i===0&&j===0))continue;const d=Math.hypot(b.x-p[0],b.y-p[1]),o=taken.get(b);if(!o||d<o.d)taken.set(b,{i,j,b,d})}
+    const m=[...taken.values()];
+    if(got&&m.length<=got.length)break;got=m;if(m.length<6)break;
+    const Hn=fitHomography(m.map(o=>[o.i,o.j]),m.map(o=>[o.b.x,o.b.y]));if(!Hn)break;H=Hn}
+   if(got&&got.length>=Math.ceil(N*0.8)&&got.some(o=>o.b===M)&&(!best||got.length>best.m.length))best={m:got,flip:cr<0}}
+ }
+ return best;
+}
+/* sub-pixel centre of a hole: brightness-weighted centroid over an oval window a little bigger than the hole,
+   kept small so it doesn't reach the plate's own edge */
+function holeCentre(g,w,h,b){
+ const rx=(b.x1-b.x0+1)/2*1.4+1,ry=(b.y1-b.y0+1)/2*1.4+1,cx=b.x,cy=b.y,x0=Math.max(0,Math.floor(cx-rx)),x1=Math.min(w-1,Math.ceil(cx+rx)),y0=Math.max(0,Math.floor(cy-ry)),y1=Math.min(h-1,Math.ceil(cy+ry));
+ const e=(x,y)=>((x+.5-cx)/rx)**2+((y+.5-cy)/ry)**2,ring=[];
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const d=e(x,y);if(d<=1&&d>0.8)ring.push(g[y*w+x])}
+ ring.sort((a,b)=>a-b);const lo=ring.length?ring[ring.length>>1]:0;
+ let s=0,sx=0,sy=0;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if(e(x,y)>1)continue;const v=g[y*w+x]-lo;if(v>0){s+=v;sx+=v*(x+.5);sy+=v*(y+.5)}}
+ return s>0?[sx/s,sy/s]:[b.x,b.y];
+}
+/* finds the plate in a grey image: {H (plate mm -> image px), n holes, err (rms mm)} or null */
+function findPlate(g,w,h){
+ const hist=new Uint32Array(256);for(let i=0;i<g.length;i++)hist[g[i]]++;const t0=otsu(hist,g.length);
+ let ls=0,ln=0,hs=0,hn=0;for(let i=0;i<256;i++){if(i<=t0){ls+=i*hist[i];ln+=hist[i]}else{hs+=i*hist[i];hn+=hist[i]}}
+ const lo=ln?ls/ln:0,hi=hn?hs/hn:255;let best=null;
+ for(const f of[0.5,0.35,0.65]){const t=lo+(hi-lo)*f;const bl=brightBlobs(g,w,h,t,w*h*0.002);const r=matchPlate(bl);if(r&&(!best||r.m.length>best.m.length))best=r;if(best&&best.m.length===PLATE.cols*PLATE.rows)break}
+ if(!best)return null;
+ const P=PLATE,mm=o=>[P.edge+o.i*P.pitch,P.edge+(best.flip?P.rows-1-o.j:o.j)*P.pitch];
+ // a plate lying upside down has its grid mirrored; numbering its rows the other way keeps the photo unmirrored
+ const src=best.m.map(mm),dst=best.m.map(o=>holeCentre(g,w,h,o.b));
+ const H=fitHomography(src,dst);if(!H)return null;const Hi=m3inv(H);
+ let e=0;for(let k=0;k<src.length;k++){const p=hApply(Hi,dst[k][0],dst[k][1]);e+=(p[0]-src[k][0])**2+(p[1]-src[k][1])**2}
+ const err=Math.sqrt(e/src.length);if(err>1)return null;
+ return{H,n:src.length,err,holes:dst};
+}
+/* grey copy of an RGBA image */
+function greyOf(d,w,h){const g=new Uint8Array(w*h);for(let i=0;i<w*h;i++)g[i]=(d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11)|0;return g}
+$('#plstl').onclick=()=>saveFile(PLATE_NAME+'.stl',stlBinary(plateTris()),'model/stl');
 /* ---------- capture state ---------- */
 let shadowSet=false;
 const C={img:null,iw:0,ih:0,src:null,quad:null,view:'photo',flat:null,shapes:[],drag:-1};
@@ -480,8 +586,9 @@ $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);
   C.img=c;C.iw=w;C.ih=h;C.src=x.getImageData(0,0,w,h).data;C.flat=null;C.shapes=[];
   $('#stageempty').hidden=true;$('#autocorners').disabled=false;
-  C.quad=findCorners();setView('photo');
-  if(C.quad.auto){warp();setView('flat')}
+  C.quad=findCorners();detectPlate();setView('photo');
+  if(C.quad.auto||C.plate){warp();setView('flat')}
+  if(C.plate)toast(`Calibration plate found (${C.plate.n} holes): scale set from the plate`)
  }catch(err){toast('Could not open that image');console.error(err)}};
 
 function findCorners(){
@@ -513,14 +620,30 @@ function findCorners(){
 function orderQuad(q){const cx=q.reduce((a,p)=>a+p[0],0)/4,cy=q.reduce((a,p)=>a+p[1],0)/4;q=q.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));let s=0;q.forEach((p,i)=>{if(p[0]+p[1]<q[s][0]+q[s][1])s=i});return q.slice(s).concat(q.slice(0,s))}
 $('#autocorners').onclick=()=>{if(!C.img)return;C.quad=findCorners();if(!C.quad.auto)toast('Could not find the white area; place the corners by hand');setView('photo');if(C.quad.auto)warp()};
 
-function warp(){
- if(!C.img)return;
- const q=orderQuad(C.quad.pts);C.quad.pts=q;
- let W=+$('#bgw').value,Hm=+$('#bgh').value;if(!(W>0&&Hm>0))return;const cf=calFactor();W*=cf;Hm*=cf;
+function detectPlate(){C.plate=null;if(C.src&&$('#useplate').checked)C.plate=findPlate(greyOf(C.src,C.iw,C.ih),C.iw,C.ih);renderPlate()}
+function renderPlate(){const el=$('#platestat');if(!C.img||!$('#useplate').checked){el.textContent='';return}
+ el.textContent=C.plate?`Plate found: ${C.plate.n} holes, fitted to within ${C.plate.err.toFixed(2)} mm. The scale and straightening come from the plate; the corner handles only mark the area to trace.`:'No plate found in this photo, so the corner handles and background size set the scale.'}
+/* how the straightened view maps to the photo: from the calibration plate when there is one, otherwise from the corners */
+function warpFrame(q){
+ const P=C.plate&&$('#useplate').checked?C.plate:null;
+ if(P){const Hi=m3inv(P.H),Q=q.map(p=>hApply(Hi,p[0],p[1])),th=Math.atan2(Q[1][1]-Q[0][1],Q[1][0]-Q[0][0]),c=Math.cos(th),s=Math.sin(th);
+  // turn the plate's frame so the traced area's top edge is level, then put its corner at 0,0
+  const rot=p=>[p[0]*c+p[1]*s,-p[0]*s+p[1]*c],R=Q.map(rot),xs=R.map(p=>p[0]),ys=R.map(p=>p[1]);
+  const x0=Math.min(...xs),y0=Math.min(...ys),W=Math.max(...xs)-x0,Hm=Math.max(...ys)-y0;
+  if(W>20&&Hm>20&&W<5000&&Hm<5000){const res=Math.min(4,Math.sqrt(5e6/(W*Hm))),ow=Math.round(W*res),oh=Math.round(Hm*res);
+   const H=m3mul(m3mul(P.H,[c,-s,0,s,c,0,0,0,1]),[1/res,0,x0,0,1/res,y0,0,0,1]),g=3;
+   const plate=[[-g,-g],[PLATE.w+g,-g],[PLATE.w+g,PLATE.h+g],[-g,PLATE.h+g]].map(p=>{const r=rot(p);return[r[0]-x0,r[1]-y0]});
+   return{W,Hm,res,ow,oh,H,plate}}}
+ let W=+$('#bgw').value,Hm=+$('#bgh').value;if(!(W>0&&Hm>0))return null;const cf=calFactor();W*=cf;Hm*=cf;
  const top=(Math.hypot(q[1][0]-q[0][0],q[1][1]-q[0][1])+Math.hypot(q[2][0]-q[3][0],q[2][1]-q[3][1]))/2,side=(Math.hypot(q[3][0]-q[0][0],q[3][1]-q[0][1])+Math.hypot(q[2][0]-q[1][0],q[2][1]-q[1][1]))/2;
  if((top>side)!==(W>Hm)&&W!==Hm)[W,Hm]=[Hm,W];
  const res=Math.min(4,Math.sqrt(5e6/(W*Hm))),ow=Math.round(W*res),oh=Math.round(Hm*res);
- const H=homography([[0,0],[ow,0],[ow,oh],[0,oh]],q);
+ return{W,Hm,res,ow,oh,H:homography([[0,0],[ow,0],[ow,oh],[0,oh]],q),plate:null};
+}
+function warp(){
+ if(!C.img)return;
+ const q=orderQuad(C.quad.pts);C.quad.pts=q;
+ const fr=warpFrame(q);if(!fr)return;const{W,Hm,res,ow,oh,H}=fr;
  const g=new Uint8Array(ow*oh),src=C.src,iw=C.iw,ih=C.ih;
  for(let v=0;v<oh;v++)for(let u=0;u<ow;u++){const X=u+.5,Y=v+.5,wq=H[6]*X+H[7]*Y+H[8];let x=(H[0]*X+H[1]*Y+H[2])/wq-.5,y=(H[3]*X+H[4]*Y+H[5])/wq-.5;
   if(x<0)x=0;if(y<0)y=0;if(x>iw-1.001)x=iw-1.001;if(y>ih-1.001)y=ih-1.001;const x0=x|0,y0=y|0,fx=x-x0,fy=y-y0,i=(y0*iw+x0)*4,j=i+iw*4;
@@ -542,7 +665,7 @@ function warp(){
  const img=new ImageData(ow,oh);for(let i=0;i<g.length;i++){img.data[i*4]=img.data[i*4+1]=img.data[i*4+2]=g[i];img.data[i*4+3]=255}
  const fc=document.createElement('canvas');fc.width=ow;fc.height=oh;fc.getContext('2d').putImageData(img,0,0);
  const firstTime=!C.flat;
- C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H};
+ C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H,plate:fr.plate};
  if(firstTime||!S.prefs.manualThr){$('#thr').value=auto.toFixed(2)}
  labels();processFlat();drawStage();
 }
@@ -550,6 +673,8 @@ function processFlat(){
  const F=C.flat,p=params(),{w,h,res,n}=F;
  const dark=new Uint8Array(w*h),mg=Math.round(p.margin*res);
  for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++)dark[y*w+x]=n[y*w+x]<p.thr?1:0;
+ if(F.plate){const pl=F.plate,xs=pl.map(q=>q[0]*res),ys=pl.map(q=>q[1]*res);// the plate itself is not a tool
+  for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(h,Math.ceil(Math.max(...ys)));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(w,Math.ceil(Math.max(...xs)));x++)if(inPoly((x+.5)/res,(y+.5)/res,pl))dark[y*w+x]=0}
  const sr=Math.round(p.smooth*res);
  if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5?1:0}
  {const ov=new ImageData(w,h),d=ov.data,top=$('#shadow').checked?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
@@ -582,7 +707,7 @@ function renderFound(){
  $('#foundwrap').hidden=!C.flat;
  $('#found').innerHTML=C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm</div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>';
  $('#found').querySelectorAll('.fitem').forEach(el=>{const s=C.shapes[+el.dataset.i];el.querySelector('input[type=checkbox]').onchange=e=>{s.on=e.target.checked;el.classList.toggle('on',s.on);drawStage()};el.querySelector('input[type=text]').oninput=e=>{s.name=e.target.value};
-  el.querySelector('[data-calbtn]').onclick=()=>{const real=+el.querySelector('[data-cal]').value,meas=feret(s.abs);if(!(real>0)||!(meas>0)){toast('Type the tool\'s real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; check the corners and background size first');return}
+  el.querySelector('[data-calbtn]').onclick=()=>{const real=+el.querySelector('[data-cal]').value,meas=feret(s.abs);if(C.flat.plate){toast('The calibration plate sets the scale in this photo. Untick "Use the plate" to calibrate the corners instead');return}if(!(real>0)||!(meas>0)){toast('Type the tool\'s real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; check the corners and background size first');return}
    const k=$('#preset').value;S.prefs.cal={...(S.prefs.cal||{}),[k]:calFactor()*f};savePrefs();warp();renderCal();toast(`Scale corrected by ${((f-1)*100).toFixed(2)}% and saved for this background`)}});
 }
 function toolPhoto(s){ // colour crop of the straightened photo around one outline, as a JPEG data URL
@@ -620,6 +745,7 @@ function drawStage(){
   const sc=box/C.iw;stageScale=sc;cv.width=Math.round(box*dpr);cv.height=Math.round(C.ih*sc*dpr);cv.style.height=(C.ih*sc)+'px';
   ctx.setTransform(dpr*sc,0,0,dpr*sc,0,0);ctx.drawImage(C.img,0,0);
   const q=C.quad.pts;ctx.lineWidth=2/sc;ctx.strokeStyle='#b8f5d0';ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke();
+  if(C.plate&&$('#useplate').checked){ctx.strokeStyle='#e0483e';ctx.lineWidth=2/sc;for(const h of C.plate.holes){ctx.beginPath();ctx.arc(h[0],h[1],6/sc,0,7);ctx.stroke()}}
   q.forEach((p,i)=>{ctx.beginPath();ctx.arc(p[0],p[1],11/sc,0,7);ctx.fillStyle=C.drag===i?'#fff':'rgba(184,245,208,.35)';ctx.fill();ctx.lineWidth=2.5/sc;ctx.strokeStyle='#b8f5d0';ctx.stroke();ctx.beginPath();ctx.arc(p[0],p[1],1.5/sc,0,7);ctx.fillStyle='#000';ctx.fill()});
   if(C.drag>=0){ // loupe
    const p=q[C.drag],L=150/sc,Z=4;ctx.setTransform(dpr,0,0,dpr,0,0);const lx=p[0]*sc<box/2?box-170:20,ly=16;
@@ -634,7 +760,9 @@ function drawStage(){
  ctx.setTransform(dpr*sc,0,0,dpr*sc,0,0);
  ctx.strokeStyle='rgba(120,120,120,.35)';ctx.lineWidth=0.3;ctx.beginPath();for(let x=10;x<F.W;x+=10){ctx.moveTo(x,0);ctx.lineTo(x,F.H)}for(let y=10;y<F.H;y+=10){ctx.moveTo(0,y);ctx.lineTo(F.W,y)}ctx.stroke();
  const clr=+$('#clr').value,mg=+$('#margin').value;
- ctx.setLineDash([2,2]);ctx.strokeStyle='rgba(224,72,62,.7)';ctx.lineWidth=0.5;ctx.strokeRect(mg,mg,F.W-2*mg,F.H-2*mg);ctx.setLineDash([]);
+ ctx.setLineDash([2,2]);ctx.strokeStyle='rgba(224,72,62,.7)';ctx.lineWidth=0.5;ctx.strokeRect(mg,mg,F.W-2*mg,F.H-2*mg);
+ if(F.plate){ctx.strokeStyle='rgba(60,120,220,.9)';ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.beginPath();F.plate.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke()}
+ ctx.setLineDash([]);
  C.shapes.forEach((s,i)=>{ctx.beginPath();s.abs.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
   if(s.on){ctx.lineJoin='round';ctx.lineWidth=clr*2;ctx.strokeStyle='rgba(184,245,208,.55)';if(clr>0)ctx.stroke();ctx.fillStyle='rgba(184,245,208,.25)';ctx.fill()}
   ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.strokeStyle=s.on?'#1d8f55':'#e0483e';ctx.stroke();
@@ -649,6 +777,7 @@ const endDrag=()=>{if(C.drag>=0){C.drag=-1;C.quad.auto=true;drawStage()}};
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 new ResizeObserver(()=>{drawStage();drawBoard()}).observe(document.body);
 
+$('#useplate').onchange=()=>{S.prefs.usePlate=$('#useplate').checked;savePrefs();if(!C.img)return;if($('#useplate').checked&&!C.plate)detectPlate();else renderPlate();warp();setView(C.view)};
 /* ---------- library ---------- */
 function updateCount(){$('#libcount').textContent=S.shapes.length?'('+S.shapes.length+')':''}
 function pathD(pts){return pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(2)+' '+p[1].toFixed(2)).join('')+'Z'}
@@ -720,7 +849,7 @@ $('#folderrename').onclick=async()=>{const old=libFolder,raw=$('#foldername').va
 let B=null,sel=-1;
 function newBoardObj(){return{id:'b'+uid(),name:'Board '+(S.boards.length+1),w:300,h:200,t:20,margin:8,items:[]}}
 function afterLoad(){
- if(S.prefs.clr!=null)$('#clr').value=S.prefs.clr;if(S.prefs.dep!=null)$('#dep').value=S.prefs.dep;labels();
+ if(S.prefs.clr!=null)$('#clr').value=S.prefs.clr;if(S.prefs.dep!=null)$('#dep').value=S.prefs.dep;$('#useplate').checked=S.prefs.usePlate!==false;labels();
  renderPresets();updateCount();renderFolders();
  if(!S.boards.length){S.boards.push(newBoardObj())}
  B=S.boards.find(b=>b.id===S.prefs.board)||S.boards[0];sel=-1;

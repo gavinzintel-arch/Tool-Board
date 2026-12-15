@@ -80,6 +80,7 @@ Download `index.html` from this repository (or open the live version as a Claude
 | `package.json` | Only for the tests (Playwright). The app itself has no npm dependencies. |
 | `sw.template.js` | The offline cache (service worker) for the installable app. `build.py` stamps a version into it and writes `app/sw.js`. |
 | `.github/workflows/` | `pages.yml` publishes `app/` to GitHub Pages; `desktop.yml` builds the Windows `.exe` files and publishes them as a release; `tests.yml` runs the tests on every pull request and push to `main`. |
+| `calibration-plate/` | The calibration plate's STL, ready to print. The app can also export it. |
 | `vendor/earcut/` | [earcut](https://github.com/mapbox/earcut) 2.2.4 by Mapbox (ISC license), used to triangulate polygons for the STL. |
 | `vendor/three/` | [three.js](https://threejs.org) r128 (MIT license), bundled into the installable and desktop apps so the 3D preview works offline. |
 
@@ -110,6 +111,7 @@ The script is split into modules in `src/js/`, one per part of the app. `build.p
 | `storage.js` | The storage adapters: browser `localStorage`, Claude account storage, and the desktop app's library folder (`window.tbmDesktop`). |
 | `ui.js` | Saving files (download, Claude downloads or the desktop app's save dialog) and switching tabs. |
 | `presets.js` | Background size presets and scale calibration. |
+| `calplate.js` | The calibration plate: its STL, and finding it in a photo (hole centres and the fitted homography). |
 | `capture.js` | Capture tab: loading a photo, finding the background corners, straightening, tracing the tools, saving outlines. |
 | `library.js` | Library tab: tool cards, search, backup and restore. |
 | `folders.js` | Tool folders, picking tools, and the sources for auto-generate. |
@@ -159,6 +161,19 @@ npm run dist       # make the installer and portable .exe in desktop/dist/
 
 The app has three tabs: **Capture**, **Library** and **Board**. You can design boards by hand (sections 1, 2 and 4) or auto-generate them (section 3).
 
+### Calibration plate (recommended for the light panel)
+
+The most accurate way to set the scale is a **calibration plate**: a flat, opaque 140 × 100 × 2 mm plate with 35 holes on an exact 20 mm grid (7 × 5). The hole in one corner is bigger (9 mm instead of 5 mm), so the app can tell which corner is which.
+
+1. **Get the STL:** press **Download plate STL** on the Capture tab, or download [`calibration-plate/calibration-plate-140x100mm-v1.stl`](calibration-plate/calibration-plate-140x100mm-v1.stl) from this repository.
+2. **Print it** in black or another dark, opaque filament at **100% infill**, flat on the bed. Hold it over the lit panel: only the holes should glow. Light shining through the plastic can stop the app finding it.
+3. **Check it** with calipers: the centres of the corner holes should be 120 mm apart on the long side and 80 mm on the short side. The app trusts these distances, so the plate is only as accurate as your printer's XY axes.
+4. **Use it:** lay the plate in a corner of the panel, clear of the tools, and leave it there for every photo. Either side can face up, and it can lie at any angle.
+
+When a photo is opened, the app looks for the plate. If it finds it, the Capture tab says so (for example *Plate found: 35 holes, fitted to within 0.02 mm*), the holes are circled in red in the photo view, and the plate is outlined in blue in the straightened view. The scale and the straightening then come from the plate's hole centres, and the corner handles only mark the area to trace. Glow from the panel makes each hole look bigger but leaves its centre where it is, so glow doesn't change the scale. The plate is never traced as a tool. A saved **Calibrate scale** correction is not applied to photos with the plate in them.
+
+To go back to the corner handles, untick **Use the plate when it's in the photo**. Photos without the plate work as before.
+
 ### 1. Capture a tool
 
 1. **Set up the shot.** Lay the tools flat on the light panel or on a sheet of paper. Shoot straight down from as far away as you can and zoom in a little, so tall tools don't look bigger than they are. The whole white area must be in the frame.
@@ -166,13 +181,13 @@ The app has three tabs: **Capture**, **Library** and **Board**. You can design b
    - **Light panel:** 550 × 550 mm (the measured lit area of the panel). This is the default.
    - **Paper:** Letter, Legal, Tabloid, A4 and A3.
    - **Custom:** type a width and height and press **Save as preset**. For a light panel, measure only the lit area, edge to edge.
-3. **Choose the photo.** The app finds the four corners of the white area by itself. If a handle is off, drag it onto the corner; a zoom view helps place it exactly. **Auto-find corners** runs the search again.
+3. **Choose the photo.** If the calibration plate is in the photo, the app uses it to set the scale (see above). The app finds the four corners of the white area by itself. If a handle is off, drag it onto the corner; a zoom view helps place it exactly. **Auto-find corners** runs the search again.
 4. **Check the outlines.** The straightened view shows the photo at true scale with each traced tool. Adjust if needed:
    - **Darkness cut-off** / **Auto cut-off:** how dark a pixel must be to count as tool.
    - **Ignore shadows (paper):** turns on by itself for paper sizes. Tool shows in green and ignored shadow in orange. If a shadow still gets in, slide the cut-off left until orange covers it.
    - **Edge smoothing**, **Ignore border** and **Smallest part:** clean up jagged edges, the background's border and specks.
    - **Default clearance (offset)** and **Default pocket depth:** starting values for new shapes. Both can be changed per tool later.
-5. **Calibrate the scale (recommended once per background).** Each outline shows its tip-to-tip length. Type the tool's real length into **Real length** and press **Calibrate scale**. Every outline is corrected, and the correction is saved for that background preset, so later photos on the same background use it too. Measure the straight-line distance between the two points farthest apart (for a wrench, end to end).
+5. **Calibrate the scale (recommended once per background, if you don't use the calibration plate).** Each outline shows its tip-to-tip length. Type the tool's real length into **Real length** and press **Calibrate scale**. Every outline is corrected, and the correction is saved for that background preset, so later photos on the same background use it too. Measure the straight-line distance between the two points farthest apart (for a wrench, end to end).
 6. **Save.** Tap outlines in the picture to tick or untick them, name each one, and press **Save checked to library**. The library keeps the exact traced outline; clearance is added only when the shape is placed on a board.
 
 ### 2. Manage the library
@@ -226,6 +241,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 ## Features
 
 - **Photo to true-size outline:** perspective correction from the four corners of a known-size background, with automatic corner finding and draggable handles with a zoom view.
+- **Calibration plate:** a 3D-printable plate with holes at exact spacing. Laid on the light panel in every photo, it is found automatically and sets the scale and perspective from its hole centres, so panel glow and handle placement don't affect the size.
 - **Background presets:** 550 × 550 mm light panel, Letter, Legal, Tabloid, A4, A3, and your own saved sizes.
 - **Shadow rejection on paper:** separates the dark tool from the lighter gray shadow around it.
 - **Scale calibration:** correct the scale from one tool's known length, saved per background.
@@ -242,15 +258,17 @@ In the board view, the shaded area is the pocket including clearance and the dar
 
 ## How outlines are measured
 
-1. The photo is warped so the four corner handles map onto a rectangle of the background's real size, giving a known number of pixels per millimetre.
+1. **With the calibration plate:** the photo is searched for bright, round spots inside a dark shape at several brightness cut-offs. The 7 × 5 grid is matched by starting from the big corner hole and its nearest neighbours and growing outwards. Each hole's centre is measured to a fraction of a pixel as its brightness-weighted centre, and a perspective mapping (homography) is fitted to all the centres by least squares. The traced area is the region inside the corner handles, turned so its top edge is level. A plate lying upside down has a mirrored grid; its rows are numbered the other way so the photo is never mirrored.
+   **Without the plate:** the photo is warped so the four corner handles map onto a rectangle of the background's real size, giving a known number of pixels per millimetre.
 2. Corner finding places the background's edge where brightness is halfway between the room and the background, so a faint glow around a light panel isn't counted as panel.
 3. The automatic darkness cut-off sits halfway between the tool's darkness and the background's brightness, so backlight glow trims as little as possible off the tool's ends.
-4. Each dark region is traced, smoothed and stored in millimetres. The calibration factor for the background, if one is saved, is applied on top.
+4. Each dark region is traced, smoothed and stored in millimetres. The calibration factor for the background, if one is saved, is applied on top (not when the plate is used).
 
 ## Accuracy and testing notes
 
 - On synthetic test photos taken at an angle, outlines on a light panel came out within about 0.4 mm. On paper, a heavy one-sided shadow on a 100 × 25 mm block measured 100.5 × 25.5 mm with shadow rejection on (101.8 × 26.7 mm without it).
 - Every STL, including each tiled piece, was checked to be a closed, watertight solid. A 620 × 480 mm board split into 4 pieces; the largest piece, dovetails included, was 322 × 252 mm.
+- **Calibration plate:** on synthetic photos at an angle, with noise, blur and holes swollen by glow, the plate was found every time and distances across the whole 550 mm panel came out within 0.1% (within about 0.15% when the plate sits in a corner and the distance runs to the far corner). With the lit area made 2% too big by glow, tools measured 2% short from the corners alone and within 0.5 mm with the plate.
 - **First test print:** a wrench about 169.9 mm long was saved as 166.2 mm, 2.2% short. That points to the light panel's lit area being taken as about 6 mm bigger on each side than it really is, from edge glow or a lit frame. In response the corner finder and the darkness cut-off were changed to the halfway thresholds described above, and **Calibrate scale** and **Fix size** were added. The glow couldn't be reproduced in synthetic photos, so it isn't yet confirmed that the threshold change removes the full 2.2%. Calibrating once on the light panel with a tool of known length is the reliable fix.
 
 ## Known limits
@@ -260,7 +278,8 @@ In the board view, the shaded area is the pocket including clearance and the dar
 
 - **Holes inside a tool are filled solid.** The ring end of a box wrench, for example, becomes part of the pocket rather than leaving a post in the middle.
 - **Tall tools look bigger** if the camera is close, because their top surface is nearer the lens. Shoot from as far away as possible and zoom in.
-- **The scale depends on the corner handles** sitting exactly on the corners of the white area, particularly on the square light panel.
+- **Without the calibration plate, the scale depends on the corner handles** sitting exactly on the corners of the white area, particularly on the square light panel.
+- **The calibration plate corrects perspective but not lens distortion.** Phone cameras bend straight lines slightly near the edges of the frame, so tools far from the plate can be off by a fraction of a percent. Shooting from farther away with a little zoom reduces this. The plate sits about 1 mm lower than the middle of a typical tool's edge, which matters only if the camera is close.
 - **Shapes keep the scale they were saved with.** Changing a preset or calibrating later doesn't change shapes already in the library; use **Fix size** for those.
 - **Shadows on paper** are reduced but can still creep in under hard, low-angle light. Soft, overhead light from more than one direction works best.
 - **Seams can cross pockets** when a board is too crowded for the seam to move clear. The app warns when this happens.
@@ -272,6 +291,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 
 ## Version history
 
+- **1.0.3:** the calibration plate: a printable plate (STL from the Capture tab) that the app finds in each photo and uses to set the scale and perspective from its hole centres, with the corner handles kept as a fallback.
 - **1.0.2:** no changes to how the app works. The source is split into modules (`src/`), the desktop app's folder storage moved into `desktop/library.js`, and automated tests run on every change.
 - **1.0.1:** tool folders, auto-generate a board from a folder or picked tools (packing, board sizing, finger holes, name labels, station or workcell label), the **Board labels** card with one switch for all tool labels, and **Pack & size board**.
 - **1.0.0:** first release: capture, library, board design, tiling with dovetails, and the browser, installable and Windows desktop versions.
