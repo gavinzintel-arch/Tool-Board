@@ -8,6 +8,6 @@ async function saveFile(name,data,mime){
 }
 
 /* ---------- tabs ---------- */
-function showTab(t){document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));for(const s of['capture','library','board'])$('#tab-'+s).hidden=s!==t;if(t==='library')renderLib();if(t==='board'){renderAddList();drawBoard()}if(t==='capture')drawStage()}
+function showTab(t){document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));for(const s of['capture','library','board','cameras'])$('#tab-'+s).hidden=s!==t;if(t==='library')renderLib();if(t==='board'){renderAddList();drawBoard()}if(t==='capture')drawStage();if(t==='cameras')renderCameras()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 

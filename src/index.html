@@ -22,6 +22,7 @@
   <button role="tab" data-tab="capture" aria-selected="true">1 · Capture</button>
   <button role="tab" data-tab="library" aria-selected="false">2 · Library <span id="libcount"></span></button>
   <button role="tab" data-tab="board" aria-selected="false">3 · Board</button>
+  <button role="tab" data-tab="cameras" aria-selected="false">Cameras</button>
  </nav>
 </header>
 <main>
@@ -33,6 +34,10 @@
     <h2>Photo</h2>
     <input type="file" id="file" accept="image/*">
     <p class="hint">Shoot straight down from as far away as you can (zoom in a little), so tall tools don't look bigger than they are. The whole white area must be in frame.</p>
+    <label for="camsel">Camera used</label>
+    <select id="camsel"><option value="">No lens correction</option></select>
+    <p class="hint" id="lensstat"></p>
+    <div class="row" style="margin-top:6px"><button class="sm" id="gocal">Calibrate a camera…</button></div>
    </div>
    <div class="card">
     <h2>White background size</h2>
@@ -254,6 +259,78 @@
    </div>
    <div id="view3d" hidden></div>
    <p class="legend">Shaded area is the pocket with clearance; the dark line is the traced tool. Pockets that overlap merge into one cavity. Print the SVG at 100% to check the fit on paper before printing the board.</p>
+  </div>
+ </div>
+</section>
+<!-- CAMERAS -->
+<section id="tab-cameras" hidden>
+ <div class="cols">
+  <div class="side">
+   <div class="card">
+    <h2>Camera library</h2>
+    <div class="found" id="camlist"></div>
+    <p class="hint">The camera picked here, or under <em>Camera used</em> on the Capture tab, has its lens distortion taken out of every new photo before the plate and the outlines are measured.</p>
+   </div>
+   <div class="card">
+    <h2>Before you start</h2>
+    <ul class="hint ltips">
+     <li>Pick <em>Quick</em> for a camera on a fixed mount (one photo of four to six plates), or <em>Guided</em> for a handheld camera or phone (12 photos of one plate).</li>
+     <li>Use the camera exactly as you will for tool photos: same zoom, held the same way (landscape or portrait). Zooming or switching lens makes it a different camera.</li>
+     <li>Lay the calibration plates on the lit light panel. For the guided tilted shots, prop the plate on a book or block.</li>
+     <li>Each photo must show the whole plate, sharp, with every hole bright. Avoid glare on the plate.</li>
+     <li>In the guided shots the plate should span about a quarter to a third of the photo's width (half for the close-up).</li>
+     <li>Each photo is checked as soon as you add it, with what to fix if it isn't right.</li>
+    </ul>
+    <div class="row"><button class="sm" id="plstl2">Download plate STL</button></div>
+   </div>
+  </div>
+  <div>
+   <div class="stagebar">
+    <div class="seg" role="group" aria-label="Calibration method">
+     <button id="mquick" aria-pressed="true">Quick: one photo, several plates</button>
+     <button id="mguided" aria-pressed="false">Guided: 12 photos, one plate</button>
+    </div>
+   </div>
+   <div id="lquick">
+    <div class="card lstep">
+     <div class="lstepsvg" id="qsvg"></div>
+     <div>
+      <p class="hint" style="margin:0">For a camera on a fixed stand or mount</p>
+      <h2 style="margin:4px 0 6px">One photo of four to six plates</h2>
+      <p style="margin:0 0 10px">Print four to six plates. Lay them flat on the lit panel: one in each corner of the camera's view and one in the middle, each fully in the photo. Then take one photo from where the camera will stay.</p>
+      <label class="filebtn pri">Take or choose the photo<input type="file" id="qfile" accept="image/*"></label>
+      <div class="lres" id="qres" aria-live="polite"></div>
+      <p class="hint">Quick to do, and it corrects the lens fully for tracing, but only for this camera position and zoom. If you move or zoom the camera, take the photo again. For a handheld camera or phone, use the guided photos instead: they also measure the focal length from tilted shots.</p>
+     </div>
+    </div>
+   </div>
+   <div id="lguided" hidden>
+   <div class="card lstep">
+    <div class="lstepsvg" id="lstepsvg"></div>
+    <div>
+     <p class="hint" id="lstepn" style="margin:0"></p>
+     <h2 id="lstepname" style="margin:4px 0 6px"></h2>
+     <p id="lsteptip" style="margin:0 0 10px"></p>
+     <label class="filebtn pri">Take or choose this shot<input type="file" id="lfile" accept="image/*"></label>
+     <div class="lres" id="lstepres" aria-live="polite"></div>
+     <div class="row" style="margin-top:10px"><button class="sm" id="lprev">Previous shot</button><button class="sm" id="lnext">Next shot</button></div>
+    </div>
+   </div>
+   <div class="stagebar" style="margin-top:14px"><h2 style="margin:0;flex:1">All shots</h2>
+    <label class="filebtn sm">Add several photos at once<input type="file" id="lbulk" accept="image/*" multiple></label>
+    <button class="sm" id="lreset">Start over</button>
+   </div>
+   <div class="lshots" id="lshots"></div>
+   </div>
+   <div class="lcalrow">
+    <div class="lcov" id="lcov"></div>
+    <div>
+     <p class="hint" id="lprog" style="margin-top:0"></p>
+     <div class="row"><div><label for="lname">Camera name</label><input type="text" id="lname" placeholder="e.g. Bench phone, main lens"></div><div style="flex:0 0 auto;align-self:end"><button class="pri" id="lcal" disabled>Calibrate</button></div></div>
+     <div id="lres" aria-live="polite"></div>
+     <div class="row" style="margin-top:8px"><button id="lsave" disabled>Save camera</button></div>
+    </div>
+   </div>
   </div>
  </div>
 </section>

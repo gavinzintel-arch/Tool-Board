@@ -79,20 +79,38 @@ function holeCentre(g,w,h,b){
  let s=0,sx=0,sy=0;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if(e(x,y)>1)continue;const v=g[y*w+x]-lo;if(v>0){s+=v;sx+=v*(x+.5);sy+=v*(y+.5)}}
  return s>0?[sx/s,sy/s]:[b.x,b.y];
 }
-/* finds the plate in a grey image: {H (plate mm -> image px), n holes, err (rms mm)} or null */
-function findPlate(g,w,h){
+/* finds the plate in a grey image: {H (plate mm -> image px), n holes, err (rms mm), holes (px), obj (their plate mm)} or null.
+   maxErr: the largest fit error (mm) to accept; lens calibration loosens it, since an uncorrected lens bends the grid. */
+function findPlate(g,w,h,maxErr=1){
+ const{lo,hi}=plateLevels(g);let best=null;
+ for(const f of[0.5,0.35,0.65]){const t=lo+(hi-lo)*f;const bl=brightBlobs(g,w,h,t,w*h*0.002);const r=matchPlate(bl);if(r&&(!best||r.m.length>best.m.length))best=r;if(best&&best.m.length===PLATE.cols*PLATE.rows)break}
+ return best?plateFit(g,w,h,best,maxErr):null;
+}
+/* every plate in a grey image (several identical plates in one photo), biggest first */
+function findPlates(g,w,h,maxErr=5,most=9){
+ const{lo,hi}=plateLevels(g);let best=[];
+ for(const f of[0.5,0.35,0.65]){const t=lo+(hi-lo)*f;let bl=brightBlobs(g,w,h,t,w*h*0.002);const out=[];
+  for(let k=0;k<most;k++){const r=matchPlate(bl);if(!r)break;const used=new Set(r.m.map(o=>o.b)),fit=plateFit(g,w,h,r,maxErr);
+   // drop the matched holes, and any blob inside this plate's outline, before looking for the next plate
+   let quad=null;if(fit){const m=4;quad=[[-m,-m],[PLATE.w+m,-m],[PLATE.w+m,PLATE.h+m],[-m,PLATE.h+m]].map(p=>hApply(fit.H,p[0],p[1]));out.push(fit)}
+   bl=bl.filter(b=>!used.has(b)&&!(quad&&inPoly(b.x,b.y,quad)))}
+  if(out.reduce((s,o)=>s+o.n,0)>best.reduce((s,o)=>s+o.n,0))best=out}
+ return best;
+}
+function plateLevels(g){
  const hist=new Uint32Array(256);for(let i=0;i<g.length;i++)hist[g[i]]++;const t0=otsu(hist,g.length);
  let ls=0,ln=0,hs=0,hn=0;for(let i=0;i<256;i++){if(i<=t0){ls+=i*hist[i];ln+=hist[i]}else{hs+=i*hist[i];hn+=hist[i]}}
- const lo=ln?ls/ln:0,hi=hn?hs/hn:255;let best=null;
- for(const f of[0.5,0.35,0.65]){const t=lo+(hi-lo)*f;const bl=brightBlobs(g,w,h,t,w*h*0.002);const r=matchPlate(bl);if(r&&(!best||r.m.length>best.m.length))best=r;if(best&&best.m.length===PLATE.cols*PLATE.rows)break}
- if(!best)return null;
+ return{lo:ln?ls/ln:0,hi:hn?hs/hn:255};
+}
+/* the homography of a matched plate, from its holes' sub-pixel centres; null if they don't fit to within maxErr mm */
+function plateFit(g,w,h,best,maxErr){
  const P=PLATE,mm=o=>[P.edge+o.i*P.pitch,P.edge+(best.flip?P.rows-1-o.j:o.j)*P.pitch];
  // a plate lying upside down has its grid mirrored; numbering its rows the other way keeps the photo unmirrored
  const src=best.m.map(mm),dst=best.m.map(o=>holeCentre(g,w,h,o.b));
  const H=fitHomography(src,dst);if(!H)return null;const Hi=m3inv(H);
  let e=0;for(let k=0;k<src.length;k++){const p=hApply(Hi,dst[k][0],dst[k][1]);e+=(p[0]-src[k][0])**2+(p[1]-src[k][1])**2}
- const err=Math.sqrt(e/src.length);if(err>1)return null;
- return{H,n:src.length,err,holes:dst};
+ const err=Math.sqrt(e/src.length);if(err>maxErr)return null;
+ return{H,n:src.length,err,holes:dst,obj:src};
 }
 /* grey copy of an RGBA image */
 function greyOf(d,w,h){const g=new Uint8Array(w*h);for(let i=0;i<w*h;i++)g[i]=(d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11)|0;return g}
