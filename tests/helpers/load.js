@@ -78,6 +78,7 @@ function load({ modules, names = [], window: extra = {} } = {}) {
     TextEncoder, TextDecoder, Blob, URL: { createObjectURL: () => 'blob:', revokeObjectURL() {} },
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
     navigator: {}, devicePixelRatio: 1, location: { protocol: 'https:' },
+    addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), requestAnimationFrame: cb => setTimeout(cb, 0),
     earcut: () => [],
     ...extra,
   };

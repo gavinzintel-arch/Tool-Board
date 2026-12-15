@@ -2,7 +2,7 @@ let bScale=1,bOff=[0,0],overlaps=new Set();
 const bcv=$('#bcv'),bctx=bcv.getContext('2d');
 function drawBoard(){
  if(!B||$('#tab-board').hidden)return;
- const box=$('#bstage').clientWidth||600,dpr=window.devicePixelRatio||1,pad=16;
+ const box=$('#bstage').clientWidth||600,dpr=window.devicePixelRatio||1,pad=boardView()?28:16;
  const sc=Math.min((box-2*pad)/B.w,560/B.h);bScale=sc;const ch=B.h*sc+2*pad;bOff=[(box-B.w*sc)/2,pad];
  bcv.width=Math.round(box*dpr);bcv.height=Math.round(ch*dpr);bcv.style.height=ch+'px';
  const c=bctx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,box,ch);
@@ -31,6 +31,7 @@ function drawBoard(){
  else if(plan)info=`Board fits your ${plan.P.w} × ${plan.P.h} mm bed in one piece.`;
  $('#tileinfo').textContent=info;
  c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle=getComputedStyle(document.body).color;c.font='13px Inter,sans-serif';c.textAlign='left';c.textBaseline='alphabetic';c.fillText(`${B.w} × ${B.h} × ${B.t} mm`,bOff[0],ch-2);
+ drawRotHandle(c);placeSelCard();
 }
 function checkOverlap(){
  overlaps=new Set();if(!B||B.items.length<1){updWarn();return}
@@ -48,12 +49,12 @@ function updWarn(){const m=[];if(overlaps.size)m.push('Red pockets overlap and w
 function drawPocket(x,it){if(it.kind==='label'){x.save();x.translate(it.x,it.y);x.rotate(it.rot*Math.PI/180);x.font=labelFont(it);x.textAlign='center';x.textBaseline='middle';x.fillStyle='#000';x.fillText(it.text,0,0);x.restore();return}const p=itemPts(it);if(!p.length)return;x.beginPath();p.forEach((q,k)=>k?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));x.closePath();x.fillStyle='#000';x.fill();if(it.clr>0){x.lineJoin='round';x.lineWidth=it.clr*2;x.strokeStyle='#000';x.stroke()}}
 function bPt(e){const r=bcv.getBoundingClientRect();return[(e.clientX-r.left-bOff[0])/bScale,(e.clientY-r.top-bOff[1])/bScale]}
 let bdrag=null;
-bcv.addEventListener('pointerdown',e=>{if(!B)return;const[x,y]=bPt(e);let hit=-1;for(let i=B.items.length-1;i>=0;i--){const it=B.items[i],p=itemPts(it);if(inPoly(x,y,p)){hit=i;break}}
+bcv.addEventListener('pointerdown',e=>{if(!B)return;if(rotDown(e))return;const[x,y]=bPt(e);let hit=-1;for(let i=B.items.length-1;i>=0;i--){const it=B.items[i],p=itemPts(it);if(inPoly(x,y,p)){hit=i;break}}
  sel=hit;renderSel();if(hit>=0){bdrag={i:hit,sx:x,sy:y,ox:B.items[hit].x,oy:B.items[hit].y};bcv.setPointerCapture(e.pointerId)}drawBoard();bcv.focus()});
-bcv.addEventListener('pointermove',e=>{if(!bdrag)return;const[x,y]=bPt(e);const it=B.items[bdrag.i];moveItem(it,Math.round(bdrag.ox+x-bdrag.sx)-it.x,Math.round(bdrag.oy+y-bdrag.sy)-it.y);drawBoard()});
-const bEnd=()=>{if(bdrag){bdrag=null;boardChanged()}};bcv.addEventListener('pointerup',bEnd);bcv.addEventListener('pointercancel',bEnd);
+bcv.addEventListener('pointermove',e=>{if(rdrag){rotMove(e);return}if(!bdrag){rotHover(e);return}const[x,y]=bPt(e);const it=B.items[bdrag.i];moveItem(it,Math.round(bdrag.ox+x-bdrag.sx)-it.x,Math.round(bdrag.oy+y-bdrag.sy)-it.y);drawBoard()});
+const bEnd=()=>{if(rdrag){rdrag=null;boardChanged()}if(bdrag){bdrag=null;boardChanged()}};bcv.addEventListener('pointerup',bEnd);bcv.addEventListener('pointercancel',bEnd);
 bcv.tabIndex=0;
-bcv.addEventListener('keydown',e=>{if(sel<0)return;const it=B.items[sel],st=e.shiftKey?10:1;let h=true;
+bcv.addEventListener('keydown',e=>{if(sel<0)return;if(e.key==='Escape'){e.preventDefault();sel=-1;renderSel();drawBoard();return}const it=B.items[sel],st=e.shiftKey?10:1;let h=true;
  if(e.key==='ArrowLeft')moveItem(it,-st,0);else if(e.key==='ArrowRight')moveItem(it,st,0);else if(e.key==='ArrowUp')moveItem(it,0,-st);else if(e.key==='ArrowDown')moveItem(it,0,st);else if(e.key==='r'||e.key==='R')rotateItem(it,e.shiftKey?-90:90);else if(e.key==='['||e.key==='{')rotateItem(it,e.shiftKey?-15:-1);else if(e.key===']'||e.key==='}')rotateItem(it,e.shiftKey?15:1);else if(e.key==='Delete'||e.key==='Backspace')removeSel();else h=false;
  if(h){e.preventDefault();renderSel();boardChanged()}});
 function removeSel(){const it=B.items[sel];if(!it)return;B.items=B.items.filter(o=>o!==it&&!(it.id&&o.att===it.id));sel=-1}

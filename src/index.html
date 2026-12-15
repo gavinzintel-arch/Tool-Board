@@ -152,8 +152,8 @@
 
 <!-- BOARD -->
 <section id="tab-board" hidden>
- <div class="cols">
-  <div class="side">
+ <div class="cols" id="bcols">
+  <div class="side" id="bside">
    <div class="card">
     <h2>Board</h2>
     <div class="row"><select id="boardsel" aria-label="Saved boards"></select></div>
@@ -211,7 +211,7 @@
     <input type="text" id="sttext" placeholder="e.g. Station 4" aria-label="Station or workcell label text" style="margin-top:6px">
    </div>
    <div class="card" id="selcard" hidden>
-    <h2 id="selname">Selected</h2>
+    <div class="selhead"><h2 id="selname">Selected</h2><button class="sm" id="selx" aria-label="Done editing, deselect" title="Deselect (Esc)">Done</button></div>
     <div data-for="label">
      <label for="stext">Label text</label><input type="text" id="stext">
      <div class="row">
@@ -239,15 +239,19 @@
     </div>
     <div class="row" style="margin-top:8px" data-for="tool"><button class="sm" id="toollabel">Add name label</button><button class="sm" id="toolhole">Add finger hole</button></div>
     <div class="row" style="margin-top:8px"><button class="sm" id="dup">Duplicate</button><button class="sm" id="del">Remove</button></div>
-    <p class="hint">Keys: arrows nudge 1 mm (Shift 10), <span class="k">[</span> <span class="k">]</span> rotate 1° (Shift 15°), <span class="k">R</span> 90°, <span class="k">Del</span> remove.</p>
+    <p class="hint">Keys: arrows nudge 1 mm (Shift 10), <span class="k">[</span> <span class="k">]</span> rotate 1° (Shift 15°), <span class="k">R</span> 90°, <span class="k">Del</span> remove<span class="bvonly">, <span class="k">Esc</span> done. Drag the round handle above a tool to turn it (Shift snaps to 15°)</span>.</p>
    </div>
   </div>
-  <div>
+  <div id="bmain">
    <div class="stagebar">
     <button class="sm" id="arrange">Auto-arrange</button>
     <button class="sm" id="fitboard">Shrink board to fit</button>
     <button class="sm" id="repack">Pack &amp; size board</button>
     <span class="hint" id="bwarn" style="margin:0"></span>
+    <div class="seg" id="blayout" role="group" aria-label="Board layout" style="margin-left:auto">
+     <button class="sm" id="lyboard" aria-pressed="true" title="Board stays in view; edit the selected tool beside it">Board view</button>
+     <button class="sm" id="lyclassic" aria-pressed="false" title="The original layout, with the selected tool's settings at the bottom of the left column">Classic</button>
+    </div>
    </div>
    <div class="stage" id="bstage" style="background:var(--panel)"><canvas id="bcv"></canvas><div class="empty" id="bempty" style="color:var(--mute)">Add tools from the library on the left.</div></div>
    <div class="stagebar" style="margin-top:14px">

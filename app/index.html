@@ -117,6 +117,32 @@ code{overflow-wrap:anywhere}
 .ltips{padding-left:18px;margin:0 0 10px}
 :root[data-theme=dark] .filebtn.pri{background:var(--mint);color:#0b0b0b;border-color:var(--mint)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .filebtn.pri{background:var(--mint);color:#0b0b0b;border-color:var(--mint)}}
+/* board tab: board view layout (classic layout uses the rules above unchanged) */
+.selhead{display:flex;gap:8px;align-items:start;justify-content:space-between}
+.selhead h2{flex:1 1 auto}
+#selx{flex:0 0 auto;display:none}
+.bvonly{display:none}
+.bview .bvonly{display:inline}
+.bview #bstage{overflow:visible;touch-action:auto}
+.bview #bcv{touch-action:none;border-radius:12px}
+.bview #selcard{position:absolute;z-index:5;width:310px;max-height:min(560px,calc(100vh - 24px));overflow:auto;padding:12px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.bview #selcard h2{font-size:17px;margin:4px 0 0}
+.bview #selcard label{margin-top:6px}
+.bview #selcard button.sm{padding:4px 8px;font-size:13px}
+.bview #selcard [data-rot]{flex:1 1 38px}
+.bview #selx{display:block}
+@media(min-width:861px){
+ .bview #bmain{position:sticky;top:8px}
+}
+@media(max-width:860px){
+ .bview #bmain{order:-1}
+ .bview #selcard{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:42vh;border-radius:14px 14px 0 0;padding:12px clamp(12px,3vw,28px) 16px;z-index:8}
+ .bview #selcard .hint{display:none}
+}
+.bview #selcard input[type=number],.bview #selcard input[type=text],.bview #selcard select{min-height:36px;padding:5px 8px}
+.bview #selcard [data-rot]{flex:1 1 0;padding:4px 2px}
+.bview #selcard .hint{font-size:12px;line-height:1.4}
+@media(max-width:860px){.bview:has(#selcard:not([hidden])){padding-bottom:42vh}}
 </style>
 </head>
 <body>
@@ -259,8 +285,8 @@ code{overflow-wrap:anywhere}
 
 <!-- BOARD -->
 <section id="tab-board" hidden>
- <div class="cols">
-  <div class="side">
+ <div class="cols" id="bcols">
+  <div class="side" id="bside">
    <div class="card">
     <h2>Board</h2>
     <div class="row"><select id="boardsel" aria-label="Saved boards"></select></div>
@@ -318,7 +344,7 @@ code{overflow-wrap:anywhere}
     <input type="text" id="sttext" placeholder="e.g. Station 4" aria-label="Station or workcell label text" style="margin-top:6px">
    </div>
    <div class="card" id="selcard" hidden>
-    <h2 id="selname">Selected</h2>
+    <div class="selhead"><h2 id="selname">Selected</h2><button class="sm" id="selx" aria-label="Done editing, deselect" title="Deselect (Esc)">Done</button></div>
     <div data-for="label">
      <label for="stext">Label text</label><input type="text" id="stext">
      <div class="row">
@@ -346,15 +372,19 @@ code{overflow-wrap:anywhere}
     </div>
     <div class="row" style="margin-top:8px" data-for="tool"><button class="sm" id="toollabel">Add name label</button><button class="sm" id="toolhole">Add finger hole</button></div>
     <div class="row" style="margin-top:8px"><button class="sm" id="dup">Duplicate</button><button class="sm" id="del">Remove</button></div>
-    <p class="hint">Keys: arrows nudge 1 mm (Shift 10), <span class="k">[</span> <span class="k">]</span> rotate 1° (Shift 15°), <span class="k">R</span> 90°, <span class="k">Del</span> remove.</p>
+    <p class="hint">Keys: arrows nudge 1 mm (Shift 10), <span class="k">[</span> <span class="k">]</span> rotate 1° (Shift 15°), <span class="k">R</span> 90°, <span class="k">Del</span> remove<span class="bvonly">, <span class="k">Esc</span> done. Drag the round handle above a tool to turn it (Shift snaps to 15°)</span>.</p>
    </div>
   </div>
-  <div>
+  <div id="bmain">
    <div class="stagebar">
     <button class="sm" id="arrange">Auto-arrange</button>
     <button class="sm" id="fitboard">Shrink board to fit</button>
     <button class="sm" id="repack">Pack &amp; size board</button>
     <span class="hint" id="bwarn" style="margin:0"></span>
+    <div class="seg" id="blayout" role="group" aria-label="Board layout" style="margin-left:auto">
+     <button class="sm" id="lyboard" aria-pressed="true" title="Board stays in view; edit the selected tool beside it">Board view</button>
+     <button class="sm" id="lyclassic" aria-pressed="false" title="The original layout, with the selected tool's settings at the bottom of the left column">Classic</button>
+    </div>
    </div>
    <div class="stage" id="bstage" style="background:var(--panel)"><canvas id="bcv"></canvas><div class="empty" id="bempty" style="color:var(--mute)">Add tools from the library on the left.</div></div>
    <div class="stagebar" style="margin-top:14px">
@@ -1332,7 +1362,7 @@ function afterLoad(){
  renderPresets();renderCameras();updateCount();renderFolders();
  if(!S.boards.length){S.boards.push(newBoardObj())}
  B=S.boards.find(b=>b.id===S.prefs.board)||S.boards[0];sel=-1;
- renderBoardUI();if(!$('#tab-library').hidden)renderLib();
+ applyBoardLayout();renderBoardUI();if(!$('#tab-library').hidden)renderLib();
 }
 function renderBoardUI(){
  renderBed();
@@ -1474,7 +1504,7 @@ let bScale=1,bOff=[0,0],overlaps=new Set();
 const bcv=$('#bcv'),bctx=bcv.getContext('2d');
 function drawBoard(){
  if(!B||$('#tab-board').hidden)return;
- const box=$('#bstage').clientWidth||600,dpr=window.devicePixelRatio||1,pad=16;
+ const box=$('#bstage').clientWidth||600,dpr=window.devicePixelRatio||1,pad=boardView()?28:16;
  const sc=Math.min((box-2*pad)/B.w,560/B.h);bScale=sc;const ch=B.h*sc+2*pad;bOff=[(box-B.w*sc)/2,pad];
  bcv.width=Math.round(box*dpr);bcv.height=Math.round(ch*dpr);bcv.style.height=ch+'px';
  const c=bctx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,box,ch);
@@ -1503,6 +1533,7 @@ function drawBoard(){
  else if(plan)info=`Board fits your ${plan.P.w} × ${plan.P.h} mm bed in one piece.`;
  $('#tileinfo').textContent=info;
  c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle=getComputedStyle(document.body).color;c.font='13px Inter,sans-serif';c.textAlign='left';c.textBaseline='alphabetic';c.fillText(`${B.w} × ${B.h} × ${B.t} mm`,bOff[0],ch-2);
+ drawRotHandle(c);placeSelCard();
 }
 function checkOverlap(){
  overlaps=new Set();if(!B||B.items.length<1){updWarn();return}
@@ -1520,12 +1551,12 @@ function updWarn(){const m=[];if(overlaps.size)m.push('Red pockets overlap and w
 function drawPocket(x,it){if(it.kind==='label'){x.save();x.translate(it.x,it.y);x.rotate(it.rot*Math.PI/180);x.font=labelFont(it);x.textAlign='center';x.textBaseline='middle';x.fillStyle='#000';x.fillText(it.text,0,0);x.restore();return}const p=itemPts(it);if(!p.length)return;x.beginPath();p.forEach((q,k)=>k?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));x.closePath();x.fillStyle='#000';x.fill();if(it.clr>0){x.lineJoin='round';x.lineWidth=it.clr*2;x.strokeStyle='#000';x.stroke()}}
 function bPt(e){const r=bcv.getBoundingClientRect();return[(e.clientX-r.left-bOff[0])/bScale,(e.clientY-r.top-bOff[1])/bScale]}
 let bdrag=null;
-bcv.addEventListener('pointerdown',e=>{if(!B)return;const[x,y]=bPt(e);let hit=-1;for(let i=B.items.length-1;i>=0;i--){const it=B.items[i],p=itemPts(it);if(inPoly(x,y,p)){hit=i;break}}
+bcv.addEventListener('pointerdown',e=>{if(!B)return;if(rotDown(e))return;const[x,y]=bPt(e);let hit=-1;for(let i=B.items.length-1;i>=0;i--){const it=B.items[i],p=itemPts(it);if(inPoly(x,y,p)){hit=i;break}}
  sel=hit;renderSel();if(hit>=0){bdrag={i:hit,sx:x,sy:y,ox:B.items[hit].x,oy:B.items[hit].y};bcv.setPointerCapture(e.pointerId)}drawBoard();bcv.focus()});
-bcv.addEventListener('pointermove',e=>{if(!bdrag)return;const[x,y]=bPt(e);const it=B.items[bdrag.i];moveItem(it,Math.round(bdrag.ox+x-bdrag.sx)-it.x,Math.round(bdrag.oy+y-bdrag.sy)-it.y);drawBoard()});
-const bEnd=()=>{if(bdrag){bdrag=null;boardChanged()}};bcv.addEventListener('pointerup',bEnd);bcv.addEventListener('pointercancel',bEnd);
+bcv.addEventListener('pointermove',e=>{if(rdrag){rotMove(e);return}if(!bdrag){rotHover(e);return}const[x,y]=bPt(e);const it=B.items[bdrag.i];moveItem(it,Math.round(bdrag.ox+x-bdrag.sx)-it.x,Math.round(bdrag.oy+y-bdrag.sy)-it.y);drawBoard()});
+const bEnd=()=>{if(rdrag){rdrag=null;boardChanged()}if(bdrag){bdrag=null;boardChanged()}};bcv.addEventListener('pointerup',bEnd);bcv.addEventListener('pointercancel',bEnd);
 bcv.tabIndex=0;
-bcv.addEventListener('keydown',e=>{if(sel<0)return;const it=B.items[sel],st=e.shiftKey?10:1;let h=true;
+bcv.addEventListener('keydown',e=>{if(sel<0)return;if(e.key==='Escape'){e.preventDefault();sel=-1;renderSel();drawBoard();return}const it=B.items[sel],st=e.shiftKey?10:1;let h=true;
  if(e.key==='ArrowLeft')moveItem(it,-st,0);else if(e.key==='ArrowRight')moveItem(it,st,0);else if(e.key==='ArrowUp')moveItem(it,0,-st);else if(e.key==='ArrowDown')moveItem(it,0,st);else if(e.key==='r'||e.key==='R')rotateItem(it,e.shiftKey?-90:90);else if(e.key==='['||e.key==='{')rotateItem(it,e.shiftKey?-15:-1);else if(e.key===']'||e.key==='}')rotateItem(it,e.shiftKey?15:1);else if(e.key==='Delete'||e.key==='Backspace')removeSel();else h=false;
  if(h){e.preventDefault();renderSel();boardChanged()}});
 function removeSel(){const it=B.items[sel];if(!it)return;B.items=B.items.filter(o=>o!==it&&!(it.id&&o.att===it.id));sel=-1}
@@ -1556,6 +1587,83 @@ $('#toollabel').onclick=()=>addLabel();$('#toolhole').onclick=addHole;
 $('#dup').onclick=()=>{const c={...selIt(),id:nid(),att:null};B.items.push(c);sel=B.items.length-1;placeFree(c);renderSel();boardChanged()};
 $('#del').onclick=()=>{removeSel();renderSel();boardChanged()};
 
+/* ---------- board view: board stays in view, the selected item is edited beside it ---------- */
+// Two layouts for the Board tab, picked in the stage bar and kept in the settings:
+//  board view (default): the board column stays on screen while the left column scrolls,
+//   the selected item's settings float next to it on the board (a bottom sheet on phones),
+//   and a round handle above it turns it.
+//  classic: the original layout, settings at the bottom of the left column.
+const boardView=()=>S.prefs.boardLayout!=='classic';
+function applyBoardLayout(){
+ const bv=boardView(),card=$('#selcard');
+ $('#tab-board').classList.toggle('bview',bv);
+ $('#lyboard').setAttribute('aria-pressed',bv);$('#lyclassic').setAttribute('aria-pressed',!bv);
+ if(bv){if(card.parentNode!==$('#bstage'))$('#bstage').append(card)}
+ else if(card.parentNode!==$('#bside')){$('#bside').append(card);card.style.left=card.style.top=''}
+ drawBoard();
+}
+function setBoardLayout(v){S.prefs.boardLayout=v;savePrefs();applyBoardLayout()}
+$('#lyboard').onclick=()=>setBoardLayout('board');
+$('#lyclassic').onclick=()=>setBoardLayout('classic');
+$('#selx').onclick=()=>{sel=-1;renderSel();drawBoard();bcv.focus()};
+
+// Distance from the item's centre to its farthest point (with clearance), the same at any angle,
+// so the panel and the handle don't jump while the item turns.
+function selReach(it){const p=itemPts(it);let r=0;for(const[x,y]of p)r=Math.max(r,Math.hypot(x-it.x,y-it.y));return r+(it.clr||0)}
+const narrowView=()=>!!window.matchMedia&&matchMedia('(max-width:860px)').matches;
+let sheetFor=null;
+function placeSelCard(){
+ const card=$('#selcard'),it=B&&B.items[sel];
+ if(!boardView()||!it||narrowView()){card.style.left=card.style.top='';
+  // phones: the settings are a sheet along the bottom, so scroll a newly selected item into the space above it
+  if(bdrag||rdrag)return;
+  if(boardView()&&it&&it!==sheetFor)requestAnimationFrame(()=>{const r=bcv.getBoundingClientRect(),y=r.top+bOff[1]+it.y*bScale,top=innerHeight-card.offsetHeight;
+   if(y>top-40||y<0)scrollBy({top:y-Math.max(60,top/2),behavior:'smooth'})});
+  sheetFor=it||null;return}
+ sheetFor=null;
+ const st=$('#bstage'),W=st.clientWidth,H=bcv.clientHeight,cw=card.offsetWidth||290,chh=card.offsetHeight||300,gap=14;
+ const r=selReach(it)*bScale,cx=bOff[0]+it.x*bScale,cy=bOff[1]+it.y*bScale;
+ let x=cx+r+gap;
+ if(x+cw>W-6){const lx=cx-r-gap-cw;x=lx>=6?lx:(W-cx>cx?W-cw-6:6)} // right side, else left, else the roomier edge
+ let y=cy-chh/2;y=Math.max(6,Math.min(y,Math.max(6,H-chh-6)));
+ card.style.left=Math.round(x)+'px';card.style.top=Math.round(y)+'px';
+}
+
+// Rotate handle: a round knob on a stalk above the selected item (in the item's own "up"
+// direction, so it turns with it). Drag it round the item's centre; Shift snaps to 15°.
+let rdrag=null;
+function handlePos(it){
+ if(!boardView()||!it)return null;
+ const a=it.rot*Math.PI/180,ux=Math.sin(a),uy=-Math.cos(a),p=itemPts(it),ext=d=>{let m=0;for(const[x,y]of p)m=Math.max(m,(x-it.x)*ux*d+(y-it.y)*uy*d);return m};
+ const off=20/bScale+(it.clr||0);
+ for(const d of[1,-1]){const L=ext(d)+off,hx=it.x+ux*d*L,hy=it.y+uy*d*L,px=bOff[0]+hx*bScale,py=bOff[1]+hy*bScale;
+  if(px>8&&py>8&&px<bcv.clientWidth-8&&py<bcv.clientHeight-8||d===-1)return{x:hx,y:hy,bx:it.x+ux*d*(ext(d)+(it.clr||0)),by:it.y+uy*d*(ext(d)+(it.clr||0))}}
+}
+function drawRotHandle(c){
+ const it=B.items[sel],h=handlePos(it);if(!h)return;
+ const dpr=window.devicePixelRatio||1,P=(x,y)=>[bOff[0]+x*bScale,bOff[1]+y*bScale],[hx,hy]=P(h.x,h.y),[sx,sy]=P(h.bx,h.by);
+ c.setTransform(dpr,0,0,dpr,0,0);c.strokeStyle='#0b0b0b';c.lineWidth=1.5;c.beginPath();c.moveTo(sx,sy);c.lineTo(hx,hy);c.stroke();
+ c.beginPath();c.arc(hx,hy,8,0,Math.PI*2);c.fillStyle=rdrag?'#0b0b0b':'#b8f5d0';c.fill();c.stroke();
+ // a little turning arrow on the knob
+ c.strokeStyle=rdrag?'#b8f5d0':'#0b0b0b';c.lineWidth=1.4;c.beginPath();c.arc(hx,hy,4,-Math.PI*0.9,Math.PI*0.5);c.stroke();
+ if(rdrag){const r=norm180(it.rot);c.font='600 13px Inter,sans-serif';c.textAlign='center';c.textBaseline='bottom';const t=(Math.round(r*10)/10)+'°',w=c.measureText(t).width+10;
+  c.fillStyle='#0b0b0b';c.fillRect(hx-w/2,hy-34,w,20);c.fillStyle='#b8f5d0';c.fillText(t,hx,hy-17)}
+}
+function onHandle(e){const it=B&&B.items[sel],h=handlePos(it);if(!h)return false;const r=bcv.getBoundingClientRect();
+ const d=Math.hypot(e.clientX-r.left-(bOff[0]+h.x*bScale),e.clientY-r.top-(bOff[1]+h.y*bScale));return d<=(e.pointerType==='touch'?22:13)}
+function rotDown(e){if(!onHandle(e))return false;const it=B.items[sel],[x,y]=bPt(e);
+ rdrag={a0:Math.atan2(y-it.y,x-it.x),r0:it.rot};bcv.setPointerCapture(e.pointerId);e.preventDefault();drawBoard();return true}
+function rotMove(e){const it=B.items[sel];if(!it){rdrag=null;return}const[x,y]=bPt(e);
+ let t=rdrag.r0+(Math.atan2(y-it.y,x-it.x)-rdrag.a0)*180/Math.PI;t=e.shiftKey?Math.round(t/15)*15:Math.round(t);
+ const da=norm180(t-it.rot);if(da){rotateItem(it,da);renderSel()}drawBoard()}
+function rotHover(e){bcv.style.cursor=onHandle(e)?'grab':''}
+
+if(window.ResizeObserver){let rw=0;new ResizeObserver(()=>{const w=$('#bstage').clientWidth;if(w!==rw){rw=w;drawBoard()}}).observe($('#bstage'))}
+window.addEventListener('resize',()=>placeSelCard());
+applyBoardLayout();
+// A tap that selects an item opens the settings sheet under the finger on phones; stop the
+// browser's follow-up click from landing on the sheet (the canvas uses pointer events only).
+bcv.addEventListener('touchstart',e=>{if(e.touches.length===1)e.preventDefault()},{passive:false});
 /* ---------- solid model ---------- */
 function regionRings(items,res,w,h){ // returns rings in mm (y-down) with isOuter flags
  const oc=document.createElement('canvas');oc.width=w;oc.height=h;const x=oc.getContext('2d',{willReadFrequently:true});
@@ -1729,7 +1837,7 @@ function render3d(){if(!three)return;const el=$('#view3d'),w=el.clientWidth,h=el
 $('#pv3d').onclick=()=>{if(!B.items.length){toast('Add some tools first');return}const r=buildTiles();const n=r.tiles.reduce((a,t)=>a+t.m.tris.length/3,0);$('#exinfo').textContent=(r.tiles.length>1?r.tiles.length+' pieces · ':'')+n.toLocaleString()+' triangles';show3dTiles(r)};
 function show3dTiles(r){const gap=r.tiles.length>1?8:0,all=[];for(const t of r.tiles){const dx=t.i*gap,dy=-t.j*gap;for(const v of t.m.tris)all.push([v[0]+dx,v[1]+dy,v[2]])}show3d({tris:all})}
 
-window.__tbm={buildTiles,tilePlan,select:i=>{sel=i;renderSel();drawBoard()},C,S,get B(){return B},buildModel,warp,processFlat,findCorners,traceRings};
+window.__tbm={buildTiles,tilePlan,view:()=>({scale:bScale,off:bOff,handle:handlePos(B&&B.items[sel])}),select:i=>{sel=i;renderSel();drawBoard()},C,S,get B(){return B},buildModel,warp,processFlat,findCorners,traceRings};
 initStore();
 }
 </script>
