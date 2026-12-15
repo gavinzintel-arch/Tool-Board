@@ -3,7 +3,7 @@ let B=null,sel=-1;
 function newBoardObj(){return{id:'b'+uid(),name:'Board '+(S.boards.length+1),w:300,h:200,t:20,margin:8,items:[]}}
 function afterLoad(){
  if(S.prefs.clr!=null)$('#clr').value=S.prefs.clr;if(S.prefs.dep!=null)$('#dep').value=S.prefs.dep;$('#useplate').checked=S.prefs.usePlate!==false;labels();
- renderPresets();updateCount();renderFolders();
+ renderPresets();renderCameras();updateCount();renderFolders();
  if(!S.boards.length){S.boards.push(newBoardObj())}
  B=S.boards.find(b=>b.id===S.prefs.board)||S.boards[0];sel=-1;
  renderBoardUI();if(!$('#tab-library').hidden)renderLib();

@@ -2,7 +2,8 @@ name: Windows desktop app
 
 # Builds the Windows installer and portable .exe.
 # Every run uploads them as a workflow artifact. A push to main also publishes them
-# as a GitHub release named after the version in desktop/package.json.
+# as a GitHub release named after the version in desktop/package.json. A version with a
+# suffix (1.1.0-beta.1) is published as a beta: a pre-release that isn't marked latest.
 on:
   push:
     branches: [main]
@@ -43,14 +44,22 @@ jobs:
       - name: Read version
         id: ver
         shell: bash
-        run: echo "version=$(node -p "require('./desktop/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(node -p "require('./desktop/package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          # a version with a suffix, such as 1.1.0-beta.1, is published as a beta (a GitHub pre-release)
+          if [[ "$v" == *-* ]]; then echo "beta=true" >> "$GITHUB_OUTPUT"; echo "label= (beta)" >> "$GITHUB_OUTPUT"; else echo "beta=false" >> "$GITHUB_OUTPUT"; echo "label=" >> "$GITHUB_OUTPUT"; fi
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: Tool Board Maker ${{ steps.ver.outputs.version }} for Windows
+          name: Tool Board Maker ${{ steps.ver.outputs.version }} for Windows${{ steps.ver.outputs.label }}
+          prerelease: ${{ steps.ver.outputs.beta }}
+          make_latest: ${{ steps.ver.outputs.beta == 'true' && 'false' || 'true' }}
           body: |
+            ${{ steps.ver.outputs.beta == 'true' && '**Beta for testing.** It may have rough edges; keep a backup of your library folder.' || '' }}
+
             Windows desktop version of the tool board maker. Your shape library, boards, settings and tool photos are saved as plain files in a folder.
 
             - **Tool-Board-Maker-${{ steps.ver.outputs.version }}-portable.exe** (recommended): one file, no install. Keeps everything in a `Tool Board Maker Data` folder next to the .exe, so it runs from a USB stick.

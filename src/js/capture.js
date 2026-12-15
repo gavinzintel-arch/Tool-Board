@@ -1,6 +1,6 @@
 /* ---------- capture state ---------- */
 let shadowSet=false;
-const C={img:null,iw:0,ih:0,src:null,quad:null,view:'photo',flat:null,shapes:[],drag:-1};
+const C={raw:null,lens:null,img:null,iw:0,ih:0,src:null,quad:null,view:'photo',flat:null,shapes:[],drag:-1};
 const cv=$('#cv'),ctx=cv.getContext('2d');
 const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
 function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
@@ -14,16 +14,26 @@ $('#dep').onchange=()=>{S.prefs.dep=+$('#dep').value;savePrefs()};
 $('#autothr').onclick=()=>{if(C.flat){$('#thr').value=($('#shadow').checked?C.flat.auto3:C.flat.auto2).toFixed(2);reprocess()}};
 $('#shadow').onchange=()=>{shadowSet=true;if(C.flat){$('#thr').value=($('#shadow').checked?C.flat.auto3:C.flat.auto2).toFixed(2);reprocess()}};
 
+/* a photo file drawn onto a canvas, upright, at most `max` px on its long side */
+async function loadImageFile(f,max=4000){
+ let bmp;try{bmp=await createImageBitmap(f,{imageOrientation:'from-image'})}catch(_){bmp=await createImageBitmap(f)}
+ const s=Math.min(1,max/Math.max(bmp.width,bmp.height)),w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
+ const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);return{canvas:c,ctx:x,w,h};
+}
 $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
- try{let bmp;try{bmp=await createImageBitmap(f,{imageOrientation:'from-image'})}catch(_){bmp=await createImageBitmap(f)}
-  const s=Math.min(1,4000/Math.max(bmp.width,bmp.height));const w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
-  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);
-  C.img=c;C.iw=w;C.ih=h;C.src=x.getImageData(0,0,w,h).data;C.flat=null;C.shapes=[];
-  $('#stageempty').hidden=true;$('#autocorners').disabled=false;
-  C.quad=findCorners();detectPlate();setView('photo');
-  if(C.quad.auto||C.plate){warp();setView('flat')}
-  if(C.plate)toast(`Calibration plate found (${C.plate.n} holes): scale set from the plate`)
- }catch(err){toast('Could not open that image');console.error(err)}};
+ try{C.raw=await loadImageFile(f);openPhoto()}catch(err){toast('Could not open that image');console.error(err)}};
+/* sets up the photo in C.raw for tracing: takes out the lens distortion of the chosen camera first, so the
+   plate's homography and the outlines are measured on a photo where straight lines are straight */
+function openPhoto(){
+ const R=C.raw,prof=currentCam(),L=lensFor(prof,R.w,R.h);let data=R.ctx.getImageData(0,0,R.w,R.h).data,img=R.canvas;C.lens=null;
+ if(L){data=undistortRGBA(data,R.w,R.h,L);const c=document.createElement('canvas');c.width=R.w;c.height=R.h;const id=new ImageData(R.w,R.h);id.data.set(data);c.getContext('2d').putImageData(id,0,0);img=c;C.lens={prof,L}}
+ C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];
+ $('#stageempty').hidden=true;$('#autocorners').disabled=false;
+ C.quad=findCorners();detectPlate();setView('photo');renderLensStat();
+ if(C.quad.auto||C.plate){warp();setView('flat')}
+ if(C.plate)toast(`Calibration plate found (${C.plate.n} holes): scale set from the plate`);
+ else if(prof&&!L)toast(`Not lens corrected: this photo doesn't match ${prof.name}'s photo size`);
+}
 
 function findCorners(){
  const s=Math.min(1,1600/Math.max(C.iw,C.ih)),w=Math.round(C.iw*s),h=Math.round(C.ih*s);
@@ -160,6 +170,7 @@ $('#saveshapes').onclick=async()=>{
  const p=params();let ok=0;
  for(const s of sel){const pts=s.abs.map(([x,y])=>[r2(x-s.cx),r2(y-s.cy)]);
   const shp={id:'s'+uid(),name:s.name.trim()||'Tool',folder:canonFolder($('#capfolder').value),pts,w:r2(s.w),h:r2(s.h),area:r2(s.area),clr:p.clr,depth:p.dep,created:Date.now(),bg:{w:r2(C.flat.W),h:r2(C.flat.H),preset:$('#preset').value}};
+  if(C.lens)shp.camera=C.lens.prof.name;
   if(S.mode==='disk'){try{const ph=toolPhoto(s);if(ph)shp.photo=await DESK.savePhoto(shp.id,shp.name,ph)}catch(e){console.warn(e)}}
   S.shapes.push(shp);if(await saveShape(shp))ok++}
  toast(ok+' shape'+(ok===1?'':'s')+' saved to the library'+($('#capfolder').value.trim()?' in '+canonFolder($('#capfolder').value):''));updateCount();renderFolders();

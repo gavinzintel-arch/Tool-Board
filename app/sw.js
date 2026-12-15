@@ -1,5 +1,5 @@
 // Service worker for the installable Tool board maker. Generated into app/sw.js by build.py.
-const CACHE = 'tbm-ca6790206796';
+const CACHE = 'tbm-24c6956607e9';
 const SHELL = ['./', 'index.html', 'three.min.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 

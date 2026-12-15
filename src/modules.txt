@@ -7,7 +7,9 @@ js/storage.js
 js/ui.js
 js/presets.js
 js/calplate.js
+js/lens.js
 js/capture.js
+js/cameras.js
 js/library.js
 js/folders.js
 js/board.js
