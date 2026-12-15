@@ -18,7 +18,7 @@ There is no server. All three work without an account.
 
 ### Windows desktop app (portable .exe)
 
-1. Open the [latest release](https://github.com/gavinzintel-arch/Tool-Board/releases/latest) and, under **Assets**, download **Tool-Board-Maker-<version>-portable.exe**.
+1. Open the [latest release](https://github.com/gavinzintel-arch/Tool-Board/releases/latest) and, under **Assets**, download **Tool-Board-Maker-<version>-portable.exe**. Test versions are published as betas: they're marked **Pre-release** on the [releases page](https://github.com/gavinzintel-arch/Tool-Board/releases) and aren't the latest release until a final version follows.
 2. Put the `.exe` in its own folder that you can write to, such as `Documents\Tool Board Maker`, the Desktop or a USB stick (not straight into `Program Files`).
 3. Double-click it. It's a single file and doesn't install anything.
 4. The `.exe` isn't code-signed, so the first time Windows SmartScreen may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
@@ -306,7 +306,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 
 ## Version history
 
-- **1.1.0:** lens calibration: a Cameras tab with a camera library, a quick one-photo calibration with several plates for fixed cameras, and a guided 12-photo calibration with shot diagrams and instant checks for handheld cameras; the Capture tab's **Camera used** takes the lens distortion out of each photo before measuring. Setup guide in [docs/lens-calibration.md](docs/lens-calibration.md).
+- **1.1.0 (beta, 1.1.0-beta.1):** lens calibration: a Cameras tab with a camera library, a quick one-photo calibration with several plates for fixed cameras, and a guided 12-photo calibration with shot diagrams and instant checks for handheld cameras; the Capture tab's **Camera used** takes the lens distortion out of each photo before measuring. Setup guide in [docs/lens-calibration.md](docs/lens-calibration.md).
 - **1.0.3:** the calibration plate: a printable plate (STL from the Capture tab) that the app finds in each photo and uses to set the scale and perspective from its hole centres, with the corner handles kept as a fallback.
 - **1.0.2:** no changes to how the app works. The source is split into modules (`src/`), the desktop app's folder storage moved into `desktop/library.js`, and automated tests run on every change.
 - **1.0.1:** tool folders, auto-generate a board from a folder or picked tools (packing, board sizing, finger holes, name labels, station or workcell label), the **Board labels** card with one switch for all tool labels, and **Pack & size board**.
