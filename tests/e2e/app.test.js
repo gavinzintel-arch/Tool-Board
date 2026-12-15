@@ -1,0 +1,164 @@
+'use strict';
+// End-to-end tests of the built pages in Chromium: the browser version (index.html), the
+// installable app (app/index.html) and the desktop app's page (app/index.html with a stand-in
+// for window.tbmDesktop). Run `python3 build.py` first.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { serve, launch, open } = require('./harness');
+const { makePhoto } = require('./photo');
+
+let server, url, browser;
+test.before(async () => { ({ server, url } = await serve()); browser = await launch(); });
+test.after(async () => { await browser.close(); server.close(); });
+
+const TOOLS = [{ x: 200, y: 150, w: 200, h: 40 }, { x: 380, y: 380, w: 100, h: 100 }, { x: 150, y: 400, w: 150, h: 30, rot: 30 }];
+
+// photo -> outlines -> library, as a user would do it
+async function captureTools(page, folder = 'Bench') {
+  await page.setInputFiles('#file', { name: 'tools.png', mimeType: 'image/png', buffer: await makePhoto(page, TOOLS) });
+  await page.waitForFunction(() => window.__tbm.C.flat && window.__tbm.C.shapes.length === 3, null, { timeout: 30000 });
+  await page.fill('#capfolder', folder);
+  await page.click('#saveshapes');
+  await page.waitForFunction(() => window.__tbm.S.shapes.length === 3);
+}
+
+// every edge of a closed (watertight) mesh is shared by exactly two triangles, in opposite directions
+function openEdges(tris) {
+  const key = p => p.map(v => Math.round(v * 1000)).join(',');
+  const edges = new Map();
+  for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) {
+    const a = key(tris[i + k]), b = key(tris[i + (k + 1) % 3]);
+    if (a === b) continue;
+    edges.set(a + '|' + b, (edges.get(a + '|' + b) || 0) + 1);
+  }
+  let bad = 0;
+  for (const [e, n] of edges) { const [a, b] = e.split('|'); if (n !== (edges.get(b + '|' + a) || 0)) bad++; }
+  return bad;
+}
+
+for (const [name, path] of [['browser version', '/index.html'], ['installable app', '/app/index.html']]) {
+  test(`${name}: opens on the Capture tab with browser storage and no errors`, async () => {
+    const { page, errors, context } = await open(browser, url + path);
+    assert.equal(await page.textContent('#store'), 'Storage: this browser');
+    assert.equal(await page.isVisible('#tab-capture'), true);
+    assert.equal(await page.inputValue('#bgw'), '550');
+    assert.ok(await page.evaluate(() => !!window.THREE), 'three.js loaded');
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+}
+
+test('capture: tools in a photo are traced at their true size', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  await page.setInputFiles('#file', { name: 'tools.png', mimeType: 'image/png', buffer: await makePhoto(page, TOOLS) });
+  await page.waitForFunction(() => window.__tbm.C.flat && window.__tbm.C.shapes.length === 3, null, { timeout: 30000 });
+  const found = await page.evaluate(() => window.__tbm.C.shapes.map(s => ({ w: s.w, h: s.h, area: s.area, cx: s.cx, cy: s.cy })));
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  for (const t of TOOLS) {
+    const s = found.find(f => near(f.cx, t.x, 3) && near(f.cy, t.y, 3));
+    assert.ok(s, `tool at ${t.x},${t.y} found in ${JSON.stringify(found)}`);
+    assert.ok(near(s.area, t.w * t.h, t.w * t.h * 0.02), `area ${s.area} vs ${t.w * t.h}`);
+    if (!t.rot) assert.ok(near(s.w, t.w, 1.5) && near(s.h, t.h, 1.5), `${s.w} × ${s.h} vs ${t.w} × ${t.h}`);
+  }
+  assert.equal(await page.locator('#found .fitem').count(), 3);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('library, auto-generate and STL: a watertight board from captured tools', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  await captureTools(page);
+  // saved in browser storage, in the folder
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('tbm.shapes')));
+  assert.equal(stored.length, 3);
+  assert.ok(stored.every(s => s.folder === 'Bench'));
+  await page.click('nav button[data-tab=library]');
+  assert.equal(await page.locator('#lib .lcard').count(), 3);
+  await page.selectOption('#gsrc', 'f:Bench');
+  assert.equal(await page.inputValue('#gstation'), 'Bench');
+  await page.click('#generate');
+  await page.waitForFunction(() => window.__tbm.B.name === 'Bench');
+  assert.equal(await page.isVisible('#tab-board'), true);
+  const r = await page.evaluate(() => {
+    const B = window.__tbm.B, t = window.__tbm.buildTiles();
+    return { w: B.w, h: B.h, items: B.items.length, fits: t.plan.fits, tiles: t.tiles.map(x => x.m.tris) };
+  });
+  assert.ok(r.fits);
+  assert.ok(r.items >= 3 + 3 + 1, 'tools, labels and the station label');
+  for (const tris of r.tiles) {
+    assert.ok(tris.length > 100);
+    assert.equal(openEdges(tris), 0, 'mesh is watertight');
+    const zs = tris.map(p => p[2]);
+    assert.equal(Math.min(...zs), 0);
+    assert.equal(Math.max(...zs), 20);
+  }
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exstl')]);
+  assert.equal(dl.suggestedFilename(), r.tiles.length === 1 ? 'Bench.stl' : 'Bench-pieces.zip');
+  const [svg] = await Promise.all([page.waitForEvent('download'), page.click('#exsvg')]);
+  assert.equal(svg.suggestedFilename(), 'Bench.svg');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('tiling: a board bigger than the bed is split into watertight tiles and saved as a zip', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  await captureTools(page);
+  await page.click('nav button[data-tab=board]');
+  await page.evaluate(() => {
+    const T = window.__tbm, B = T.B;
+    // the widest tool on the left, the others on the right, with a clear gap around the middle
+    const sh = T.S.shapes.slice().sort((a, b) => b.w - a.w), at = (s, x) => ({ id: 'i' + s.id, sid: s.id, x: x + s.w / 2, y: 125, rot: 0, flip: false, clr: s.clr, depth: s.depth });
+    B.items = [at(sh[0], 20), at(sh[1], 330), at(sh[2], 330 + sh[1].w + 20)];
+    B.w = Math.ceil(330 + sh[1].w + 20 + sh[2].w + 20); B.h = 250;
+  });
+  const r = await page.evaluate(() => {
+    const t = window.__tbm.buildTiles();
+    return { fits: t.plan.fits, n: t.tiles.length, names: t.tiles.map(x => x.name), tabs: t.plan.tabs.length, cuts: t.plan.cuts, tiles: t.tiles.map(x => x.m.tris) };
+  });
+  assert.equal(r.fits, true);
+  assert.deepEqual(r.names, ['A1', 'A2']);
+  assert.ok(r.tabs >= 1, 'dovetails on the seam');
+  assert.equal(r.cuts, 0, 'the seam avoids the pockets');
+  for (const tris of r.tiles) assert.equal(openEdges(tris), 0, 'each tile is watertight');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exstl')]);
+  assert.equal(dl.suggestedFilename(), 'Board-1-pieces.zip');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('desktop app: uses the library folder, saves tool photos and saves files through the app', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html', { desktop: true });
+  assert.equal(await page.textContent('#store'), 'Storage: folder on this PC');
+  assert.equal(await page.evaluate(() => document.querySelector('#diskbar').hidden), false);
+  await captureTools(page);
+  const lib = await page.evaluate(() => window.__deskLib);
+  assert.equal(Object.keys(lib.shapes).length, 3);
+  assert.equal(Object.keys(lib.photos).length, 3, 'a photo per tool');
+  assert.ok(Object.values(lib.shapes).every(s => s.photo && s.folder === 'Bench'));
+  assert.equal(await page.evaluate(() => localStorage.getItem('tbm.shapes')), null, 'nothing in browser storage');
+  await page.click('nav button[data-tab=library]');
+  await page.selectOption('#gsrc', 'f:Bench');
+  await page.click('#generate');
+  await page.waitForFunction(() => Object.values(window.__deskLib.boards).some(b => b.name === 'Bench'));
+  await page.click('#cpdxf');
+  await page.waitForFunction(() => window.__deskSaved);
+  assert.equal(await page.evaluate(() => window.__deskSaved.name), 'Bench.dxf');
+  assert.equal(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.length)), 0, 'no offline cache in the desktop app');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// Set TBM_SKIP_OFFLINE=1 where Chromium cannot run service workers (some sandboxes).
+test('installable app: works offline after the first visit', { skip: process.env.TBM_SKIP_OFFLINE === '1' && 'TBM_SKIP_OFFLINE is set' }, async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  assert.equal(await page.getAttribute('link[rel=manifest]', 'href'), 'manifest.webmanifest');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForFunction(() => window.__tbm && document.querySelector('#store').textContent.startsWith('Storage:'));
+  assert.ok(await page.evaluate(() => !!window.THREE), 'three.js served from the cache');
+  assert.deepEqual(errors, []);
+  await context.close();
+});

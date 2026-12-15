@@ -1,0 +1,15 @@
+{
+  "name": "tool-board-maker-tests",
+  "private": true,
+  "description": "Tests for the tool board maker. The app itself has no build dependencies: see build.py.",
+  "scripts": {
+    "build": "python3 build.py",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test \"tests/unit/*.test.js\"",
+    "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/*.test.js\""
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "license": "UNLICENSED"
+}
