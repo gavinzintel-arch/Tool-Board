@@ -1,0 +1,191 @@
+/* ---------- capture state ---------- */
+let shadowSet=false;
+const C={img:null,iw:0,ih:0,src:null,quad:null,view:'photo',flat:null,shapes:[],drag:-1};
+const cv=$('#cv'),ctx=cv.getContext('2d');
+const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
+function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
+labels();
+let procT;const reprocess=()=>{labels();clearTimeout(procT);procT=setTimeout(()=>{if(C.flat){processFlat();drawStage()}},120)};
+for(const id of['thr','smooth','margin','minarea'])$('#'+id).oninput=reprocess;
+$('#thr').addEventListener('change',()=>{S.prefs.manualThr=true});
+$('#autothr').addEventListener('click',()=>{S.prefs.manualThr=false});
+$('#clr').oninput=()=>{labels();drawStage();S.prefs.clr=+$('#clr').value;savePrefs()};
+$('#dep').onchange=()=>{S.prefs.dep=+$('#dep').value;savePrefs()};
+$('#autothr').onclick=()=>{if(C.flat){$('#thr').value=($('#shadow').checked?C.flat.auto3:C.flat.auto2).toFixed(2);reprocess()}};
+$('#shadow').onchange=()=>{shadowSet=true;if(C.flat){$('#thr').value=($('#shadow').checked?C.flat.auto3:C.flat.auto2).toFixed(2);reprocess()}};
+
+$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{let bmp;try{bmp=await createImageBitmap(f,{imageOrientation:'from-image'})}catch(_){bmp=await createImageBitmap(f)}
+  const s=Math.min(1,4000/Math.max(bmp.width,bmp.height));const w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);
+  C.img=c;C.iw=w;C.ih=h;C.src=x.getImageData(0,0,w,h).data;C.flat=null;C.shapes=[];
+  $('#stageempty').hidden=true;$('#autocorners').disabled=false;
+  C.quad=findCorners();setView('photo');
+  if(C.quad.auto){warp();setView('flat')}
+ }catch(err){toast('Could not open that image');console.error(err)}};
+
+function findCorners(){
+ const s=Math.min(1,1600/Math.max(C.iw,C.ih)),w=Math.round(C.iw*s),h=Math.round(C.ih*s);
+ const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(C.img,0,0,w,h);
+ const d=x.getImageData(0,0,w,h).data,g=new Uint8Array(w*h),hist=new Uint32Array(256);
+ for(let i=0;i<w*h;i++){const v=(d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11)|0;g[i]=v;hist[v]++}
+ const t0=otsu(hist,w*h);
+ // the lit area's edge is where brightness is halfway between the surroundings and the panel itself, so glow and a lit frame don't count
+ let hiS=0,hiN=0,loS=0,loN=0;for(let i=0;i<256;i++){if(i>t0){hiS+=i*hist[i];hiN+=hist[i]}else{loS+=i*hist[i];loN+=hist[i]}}
+ const hiArr=[];for(let i=255,c=0;i>t0;i--){c+=hist[i];if(c>=hiN/2){hiArr.push(i);break}}
+ const panelLvl=hiArr[0]||255,bgLvl=loN?loS/loN:0,t=Math.max(t0,(panelLvl+bgLvl)/2);
+ const lab=new Int32Array(w*h),q=new Int32Array(w*h);let best=0,bestId=0,id=0;
+ for(let i=0;i<w*h;i++){if(g[i]<=t||lab[i])continue;id++;let qh=0,qt=0;q[qt++]=i;lab[i]=id;while(qh<qt){const p=q[qh++],px=p%w,py=(p/w)|0;
+  if(px>0&&!lab[p-1]&&g[p-1]>t){lab[p-1]=id;q[qt++]=p-1}if(px<w-1&&!lab[p+1]&&g[p+1]>t){lab[p+1]=id;q[qt++]=p+1}if(py>0&&!lab[p-w]&&g[p-w]>t){lab[p-w]=id;q[qt++]=p-w}if(py<h-1&&!lab[p+w]&&g[p+w]>t){lab[p+w]=id;q[qt++]=p+w}}
+  if(qt>best){best=qt;bestId=id}}
+ const fallback=()=>{const m=0.1;return{pts:[[C.iw*m,C.ih*m],[C.iw*(1-m),C.ih*m],[C.iw*(1-m),C.ih*(1-m)],[C.iw*m,C.ih*(1-m)]],auto:false}};
+ if(best<w*h*0.03)return fallback();
+ const pts=[];for(let y=0;y<h;y++){let a=-1,b=-1;for(let xx=0;xx<w;xx++)if(lab[y*w+xx]===bestId){if(a<0)a=xx;b=xx}if(a>=0)pts.push([a,y],[a,y+1],[b+1,y],[b+1,y+1])}
+ const H=hullOf(pts);if(H.length<4)return fallback();
+ const ext=[(p)=>-p[0]-p[1],(p)=>p[0]-p[1],(p)=>p[0]+p[1],(p)=>-p[0]+p[1]];
+ let idx=ext.map(f=>{let bi=0;H.forEach((p,i)=>{if(f(p)>f(H[bi]))bi=i});return bi});
+ const qa=ix=>Math.abs(area([...ix].sort((a,b)=>a-b).map(i=>H[i])));
+ for(let pass=0;pass<4;pass++)for(let k=0;k<4;k++){let bi=idx[k],ba=qa(idx);for(let i=0;i<H.length;i++){if(idx.includes(i))continue;const t2=idx.slice();t2[k]=i;const a=qa(t2);if(a>ba){ba=a;bi=i}}idx[k]=bi}
+ let quad=idx.map(i=>[H[i][0]/s,H[i][1]/s]);
+ quad=orderQuad(quad);
+ const qarea=Math.abs(area(quad));return{pts:quad,auto:qarea>C.iw*C.ih*0.05};
+}
+function orderQuad(q){const cx=q.reduce((a,p)=>a+p[0],0)/4,cy=q.reduce((a,p)=>a+p[1],0)/4;q=q.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));let s=0;q.forEach((p,i)=>{if(p[0]+p[1]<q[s][0]+q[s][1])s=i});return q.slice(s).concat(q.slice(0,s))}
+$('#autocorners').onclick=()=>{if(!C.img)return;C.quad=findCorners();if(!C.quad.auto)toast('Could not find the white area; place the corners by hand');setView('photo');if(C.quad.auto)warp()};
+
+function warp(){
+ if(!C.img)return;
+ const q=orderQuad(C.quad.pts);C.quad.pts=q;
+ let W=+$('#bgw').value,Hm=+$('#bgh').value;if(!(W>0&&Hm>0))return;const cf=calFactor();W*=cf;Hm*=cf;
+ const top=(Math.hypot(q[1][0]-q[0][0],q[1][1]-q[0][1])+Math.hypot(q[2][0]-q[3][0],q[2][1]-q[3][1]))/2,side=(Math.hypot(q[3][0]-q[0][0],q[3][1]-q[0][1])+Math.hypot(q[2][0]-q[1][0],q[2][1]-q[1][1]))/2;
+ if((top>side)!==(W>Hm)&&W!==Hm)[W,Hm]=[Hm,W];
+ const res=Math.min(4,Math.sqrt(5e6/(W*Hm))),ow=Math.round(W*res),oh=Math.round(Hm*res);
+ const H=homography([[0,0],[ow,0],[ow,oh],[0,oh]],q);
+ const g=new Uint8Array(ow*oh),src=C.src,iw=C.iw,ih=C.ih;
+ for(let v=0;v<oh;v++)for(let u=0;u<ow;u++){const X=u+.5,Y=v+.5,wq=H[6]*X+H[7]*Y+H[8];let x=(H[0]*X+H[1]*Y+H[2])/wq-.5,y=(H[3]*X+H[4]*Y+H[5])/wq-.5;
+  if(x<0)x=0;if(y<0)y=0;if(x>iw-1.001)x=iw-1.001;if(y>ih-1.001)y=ih-1.001;const x0=x|0,y0=y|0,fx=x-x0,fy=y-y0,i=(y0*iw+x0)*4,j=i+iw*4;
+  const l=k=>(src[i+k]*(1-fx)+src[i+4+k]*fx)*(1-fy)+(src[j+k]*(1-fx)+src[j+4+k]*fx)*fy;
+  g[v*ow+u]=l(0)*0.3+l(1)*0.59+l(2)*0.11}
+ // background normalisation (handles vignetting and soft shadows)
+ const hist=new Uint32Array(256);for(let i=0;i<g.length;i++)hist[g[i]]++;const t0=otsu(hist,g.length);
+ const ds=4,dw=Math.ceil(ow/ds),dh=Math.ceil(oh/ds),sv=new Float32Array(dw*dh),sm=new Float32Array(dw*dh);
+ for(let v=0;v<oh;v++)for(let u=0;u<ow;u++){const k=((v/ds)|0)*dw+((u/ds)|0),val=g[v*ow+u];if(val>t0){sv[k]+=val;sm[k]+=1}}
+ const R=Math.max(2,Math.round(25*res/ds)),bv=boxMean(sv,dw,dh,R),bm=boxMean(sm,dw,dh,R);
+ let gm=0,gc=0;for(let i=0;i<g.length;i++)if(g[i]>t0){gm+=g[i];gc++}gm=gc?gm/gc:255;
+ const bg=new Float32Array(dw*dh);for(let i=0;i<bg.length;i++)bg[i]=bm[i]>0.02?bv[i]/bm[i]:gm;
+ const n=new Float32Array(ow*oh),h2=new Uint32Array(256);
+ for(let v=0;v<oh;v++)for(let u=0;u<ow;u++){const b=bg[Math.min(dh-1,(v/ds)|0)*dw+Math.min(dw-1,(u/ds)|0)];const val=Math.min(1.5,g[v*ow+u]/Math.max(8,b));n[v*ow+u]=val;h2[Math.min(255,(val*170)|0)]++}
+ const cl=v=>Math.min(0.9,Math.max(0.1,v/170));const o2=otsu(h2,ow*oh);
+ // backlit: put the edge halfway between the tool's darkness and the panel's brightness, which resists glow eating into edges
+ let ts=0,tn=0,ps=0,pn=0;for(let i=0;i<256;i++){if(i<o2){ts+=i*h2[i];tn+=h2[i]}else{ps+=i*h2[i];pn+=h2[i]}}
+ const toolL=tn?ts/tn/170:0.1,panL=pn?ps/pn/170:1;const auto2=Math.min(0.85,Math.max(0.3,(toolL+panL)/2)),[a3,b3]=otsu3(h2);const auto3=cl(a3),shadowTop=cl(b3);const auto=$('#shadow').checked?auto3:auto2;
+ const img=new ImageData(ow,oh);for(let i=0;i<g.length;i++){img.data[i*4]=img.data[i*4+1]=img.data[i*4+2]=g[i];img.data[i*4+3]=255}
+ const fc=document.createElement('canvas');fc.width=ow;fc.height=oh;fc.getContext('2d').putImageData(img,0,0);
+ const firstTime=!C.flat;
+ C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H};
+ if(firstTime||!S.prefs.manualThr){$('#thr').value=auto.toFixed(2)}
+ labels();processFlat();drawStage();
+}
+function processFlat(){
+ const F=C.flat,p=params(),{w,h,res,n}=F;
+ const dark=new Uint8Array(w*h),mg=Math.round(p.margin*res);
+ for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++)dark[y*w+x]=n[y*w+x]<p.thr?1:0;
+ const sr=Math.round(p.smooth*res);
+ if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5?1:0}
+ {const ov=new ImageData(w,h),d=ov.data,top=$('#shadow').checked?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
+  const oc=F.ovc||(F.ovc=document.createElement('canvas'));oc.width=w;oc.height=h;oc.getContext('2d').putImageData(ov,0,0)}
+ const lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0;
+ for(let i=0;i<w*h;i++){if(!dark[i]||lab[i])continue;id++;let qh=0,qt=0,x0=w,x1=0,y0=h,y1=0;q[qt++]=i;lab[i]=id;
+  while(qh<qt){const k=q[qh++],x=k%w,y=(k/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+   if(x>0&&dark[k-1]&&!lab[k-1]){lab[k-1]=id;q[qt++]=k-1}if(x<w-1&&dark[k+1]&&!lab[k+1]){lab[k+1]=id;q[qt++]=k+1}if(y>0&&dark[k-w]&&!lab[k-w]){lab[k-w]=id;q[qt++]=k-w}if(y<h-1&&dark[k+w]&&!lab[k+w]){lab[k+w]=id;q[qt++]=k+w}}
+  if(qt<minPx)continue;
+  const bw=x1-x0+3,bh=y1-y0+3,m=new Uint8Array(bw*bh);
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(lab[y*w+x]===id)m[(y-y0+1)*bw+(x-x0+1)]=1;
+  // fill holes: flood outside from the border
+  const out=new Uint8Array(bw*bh);let qh2=0,qt2=0;out[0]=1;q[qt2++]=0;
+  while(qh2<qt2){const k=q[qh2++],x=k%bw,y=(k/bw)|0;for(const nb of[x>0?k-1:-1,x<bw-1?k+1:-1,y>0?k-bw:-1,y<bh-1?k+bw:-1])if(nb>=0&&!out[nb]&&!m[nb]){out[nb]=1;q[qt2++]=nb}}
+  for(let k=0;k<m.length;k++)m[k]=out[k]?0:1;
+  const rings=traceRings(m,bw,bh);let best=null,ba=0;for(const r of rings){const a=area(r);if(a>ba){ba=a;best=r}}
+  if(!best)continue;
+  const simp=simplifyRing(best,0.6);
+  const abs=simp.map(([x,y])=>[(x+x0-1)/res,(y+y0-1)/res]);
+  found.push({abs,area:qt/res/res});
+ }
+ found.sort((a,b)=>{const ca=a.abs.reduce((s,p)=>s+p[0],0)/a.abs.length,cb=b.abs.reduce((s,p)=>s+p[0],0)/b.abs.length;return ca-cb});
+ const prev=C.shapes;
+ C.shapes=found.map((f,i)=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const[x,y]of f.abs){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+  const cx=(x0+x1)/2,cy=(y0+y1)/2;const old=prev.find(o=>Math.hypot(o.cx-cx,o.cy-cy)<5);
+  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:old?old.name:'Tool '+(i+1),on:old?old.on:true}});
+ renderFound();
+}
+function renderFound(){
+ $('#foundwrap').hidden=!C.flat;
+ $('#found').innerHTML=C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm</div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>';
+ $('#found').querySelectorAll('.fitem').forEach(el=>{const s=C.shapes[+el.dataset.i];el.querySelector('input[type=checkbox]').onchange=e=>{s.on=e.target.checked;el.classList.toggle('on',s.on);drawStage()};el.querySelector('input[type=text]').oninput=e=>{s.name=e.target.value};
+  el.querySelector('[data-calbtn]').onclick=()=>{const real=+el.querySelector('[data-cal]').value,meas=feret(s.abs);if(!(real>0)||!(meas>0)){toast('Type the tool\'s real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; check the corners and background size first');return}
+   const k=$('#preset').value;S.prefs.cal={...(S.prefs.cal||{}),[k]:calFactor()*f};savePrefs();warp();renderCal();toast(`Scale corrected by ${((f-1)*100).toFixed(2)}% and saved for this background`)}});
+}
+function toolPhoto(s){ // colour crop of the straightened photo around one outline, as a JPEG data URL
+ const F=C.flat;if(!F||!F.hom||!C.src)return null;const H=F.hom,src=C.src,iw=C.iw,ih=C.ih;
+ const pad=Math.max(5,0.08*Math.max(s.w,s.h));
+ const x0=Math.max(0,s.cx-s.w/2-pad),y0=Math.max(0,s.cy-s.h/2-pad),x1=Math.min(F.W,s.cx+s.w/2+pad),y1=Math.min(F.H,s.cy+s.h/2+pad);
+ const k=Math.min(F.res*2,1600/Math.max(x1-x0,y1-y0)),ow=Math.max(1,Math.round((x1-x0)*k)),oh=Math.max(1,Math.round((y1-y0)*k));
+ const img=new ImageData(ow,oh),d=img.data;
+ for(let j=0;j<oh;j++)for(let i=0;i<ow;i++){const X=(x0+(i+.5)/k)*F.res,Y=(y0+(j+.5)/k)*F.res,wq=H[6]*X+H[7]*Y+H[8];let x=(H[0]*X+H[1]*Y+H[2])/wq-.5,y=(H[3]*X+H[4]*Y+H[5])/wq-.5;
+  if(x<0)x=0;if(y<0)y=0;if(x>iw-1.001)x=iw-1.001;if(y>ih-1.001)y=ih-1.001;const xa=x|0,ya=y|0,fx=x-xa,fy=y-ya,a=(ya*iw+xa)*4,b=a+iw*4,o=(j*ow+i)*4;
+  for(let c=0;c<3;c++)d[o+c]=(src[a+c]*(1-fx)+src[a+4+c]*fx)*(1-fy)+(src[b+c]*(1-fx)+src[b+4+c]*fx)*fy;d[o+3]=255}
+ const c=document.createElement('canvas');c.width=ow;c.height=oh;c.getContext('2d').putImageData(img,0,0);return c.toDataURL('image/jpeg',0.9);
+}
+$('#saveshapes').onclick=async()=>{
+ const sel=C.shapes.filter(s=>s.on);if(!sel.length){toast('Tick at least one outline');return}
+ const p=params();let ok=0;
+ for(const s of sel){const pts=s.abs.map(([x,y])=>[r2(x-s.cx),r2(y-s.cy)]);
+  const shp={id:'s'+uid(),name:s.name.trim()||'Tool',folder:canonFolder($('#capfolder').value),pts,w:r2(s.w),h:r2(s.h),area:r2(s.area),clr:p.clr,depth:p.dep,created:Date.now(),bg:{w:r2(C.flat.W),h:r2(C.flat.H),preset:$('#preset').value}};
+  if(S.mode==='disk'){try{const ph=toolPhoto(s);if(ph)shp.photo=await DESK.savePhoto(shp.id,shp.name,ph)}catch(e){console.warn(e)}}
+  S.shapes.push(shp);if(await saveShape(shp))ok++}
+ toast(ok+' shape'+(ok===1?'':'s')+' saved to the library'+($('#capfolder').value.trim()?' in '+canonFolder($('#capfolder').value):''));updateCount();renderFolders();
+};
+
+function setView(v){C.view=v;$('#vPhoto').setAttribute('aria-pressed',v==='photo');$('#vFlat').setAttribute('aria-pressed',v==='flat');$('#stagehint').textContent=v==='photo'?'Drag the four handles onto the corners of the glowing or white area itself, not the panel frame, then open the straightened view.':'Tap an outline to tick or untick it. The grid is 10 mm.';drawStage()}
+$('#vPhoto').onclick=()=>setView('photo');
+$('#vFlat').onclick=()=>{if(!C.img)return;warp();setView('flat')};
+
+let stageScale=1;
+function drawStage(){
+ if($('#tab-capture').hidden)return;
+ const box=$('#stage').clientWidth||600;
+ if(!C.img){cv.width=box;cv.height=340;ctx.fillStyle='#0b0b0b';ctx.fillRect(0,0,cv.width,cv.height);return}
+ const dpr=window.devicePixelRatio||1;
+ if(C.view==='photo'){
+  const sc=box/C.iw;stageScale=sc;cv.width=Math.round(box*dpr);cv.height=Math.round(C.ih*sc*dpr);cv.style.height=(C.ih*sc)+'px';
+  ctx.setTransform(dpr*sc,0,0,dpr*sc,0,0);ctx.drawImage(C.img,0,0);
+  const q=C.quad.pts;ctx.lineWidth=2/sc;ctx.strokeStyle='#b8f5d0';ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke();
+  q.forEach((p,i)=>{ctx.beginPath();ctx.arc(p[0],p[1],11/sc,0,7);ctx.fillStyle=C.drag===i?'#fff':'rgba(184,245,208,.35)';ctx.fill();ctx.lineWidth=2.5/sc;ctx.strokeStyle='#b8f5d0';ctx.stroke();ctx.beginPath();ctx.arc(p[0],p[1],1.5/sc,0,7);ctx.fillStyle='#000';ctx.fill()});
+  if(C.drag>=0){ // loupe
+   const p=q[C.drag],L=150/sc,Z=4;ctx.setTransform(dpr,0,0,dpr,0,0);const lx=p[0]*sc<box/2?box-170:20,ly=16;
+   ctx.save();ctx.beginPath();ctx.rect(lx,ly,150,150);ctx.clip();ctx.imageSmoothingEnabled=false;
+   const sw=150/(sc*Z);ctx.drawImage(C.img,p[0]-sw/2,p[1]-sw/2,sw,sw,lx,ly,150,150);
+   ctx.restore();ctx.strokeStyle='#b8f5d0';ctx.lineWidth=2;ctx.strokeRect(lx,ly,150,150);ctx.beginPath();ctx.moveTo(lx+75,ly+60);ctx.lineTo(lx+75,ly+90);ctx.moveTo(lx+60,ly+75);ctx.lineTo(lx+90,ly+75);ctx.strokeStyle='#e0483e';ctx.stroke();
+  }
+  return;
+ }
+ const F=C.flat;if(!F)return;const sc=box/F.W;stageScale=sc;cv.width=Math.round(box*dpr);cv.height=Math.round(F.H*sc*dpr);cv.style.height=(F.H*sc)+'px';
+ ctx.setTransform(dpr*sc/F.res,0,0,dpr*sc/F.res,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(F.canvas,0,0);if(F.ovc)ctx.drawImage(F.ovc,0,0);
+ ctx.setTransform(dpr*sc,0,0,dpr*sc,0,0);
+ ctx.strokeStyle='rgba(120,120,120,.35)';ctx.lineWidth=0.3;ctx.beginPath();for(let x=10;x<F.W;x+=10){ctx.moveTo(x,0);ctx.lineTo(x,F.H)}for(let y=10;y<F.H;y+=10){ctx.moveTo(0,y);ctx.lineTo(F.W,y)}ctx.stroke();
+ const clr=+$('#clr').value,mg=+$('#margin').value;
+ ctx.setLineDash([2,2]);ctx.strokeStyle='rgba(224,72,62,.7)';ctx.lineWidth=0.5;ctx.strokeRect(mg,mg,F.W-2*mg,F.H-2*mg);ctx.setLineDash([]);
+ C.shapes.forEach((s,i)=>{ctx.beginPath();s.abs.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
+  if(s.on){ctx.lineJoin='round';ctx.lineWidth=clr*2;ctx.strokeStyle='rgba(184,245,208,.55)';if(clr>0)ctx.stroke();ctx.fillStyle='rgba(184,245,208,.25)';ctx.fill()}
+  ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.strokeStyle=s.on?'#1d8f55':'#e0483e';ctx.stroke();
+  ctx.font=`700 ${14/sc}px Inter,sans-serif`;ctx.fillStyle=s.on?'#0b6b3a':'#e0483e';ctx.textAlign='center';ctx.fillText('#'+(i+1),s.cx,s.cy-s.h/2-4/sc)});
+}
+function stagePt(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/stageScale,(e.clientY-r.top)/stageScale]}
+cv.addEventListener('pointerdown',e=>{if(!C.img)return;const[x,y]=stagePt(e);
+ if(C.view==='photo'){let bi=-1,bd=40/stageScale;C.quad.pts.forEach((p,i)=>{const d=Math.hypot(p[0]-x,p[1]-y);if(d<bd){bd=d;bi=i}});if(bi>=0){C.drag=bi;cv.setPointerCapture(e.pointerId);drawStage()}}
+ else{for(let i=C.shapes.length-1;i>=0;i--)if(inPoly(x,y,C.shapes[i].abs)){C.shapes[i].on=!C.shapes[i].on;renderFound();drawStage();break}}});
+cv.addEventListener('pointermove',e=>{if(C.drag<0)return;const[x,y]=stagePt(e);C.quad.pts[C.drag]=[Math.max(0,Math.min(C.iw,x)),Math.max(0,Math.min(C.ih,y))];drawStage()});
+const endDrag=()=>{if(C.drag>=0){C.drag=-1;C.quad.auto=true;drawStage()}};
+cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
+new ResizeObserver(()=>{drawStage();drawBoard()}).observe(document.body);
+
