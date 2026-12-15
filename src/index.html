@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool board maker</title>
+<!--APPHEAD-->
+<meta name="claude:search" content="A browser tool that turns a photo of tools on a light panel or sheet of paper into true-size outlines, keeps them in a shape library, and lays them out on a shadow board. It straightens the photo from the background's four corners, traces each tool, adds a clearance offset, and exports a 3D-printable STL plus SVG and DXF outlines. Similar to a shadow board, foam tool insert or gridfinity cutout generator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/*STYLES*/
+</style>
+</head>
+<body>
+<header>
+ <div class="top">
+  <div><h1>Tool board maker</h1><p>Photograph tools on your light panel or a sheet of paper, keep their true-size outlines, and lay them out into a printable shadow board.</p></div>
+  <span id="store">Storage: starting…</span>
+ </div>
+ <nav role="tablist">
+  <button role="tab" data-tab="capture" aria-selected="true">1 · Capture</button>
+  <button role="tab" data-tab="library" aria-selected="false">2 · Library <span id="libcount"></span></button>
+  <button role="tab" data-tab="board" aria-selected="false">3 · Board</button>
+ </nav>
+</header>
+<main>
+<!-- CAPTURE -->
+<section id="tab-capture">
+ <div class="cols">
+  <div class="side">
+   <div class="card">
+    <h2>Photo</h2>
+    <input type="file" id="file" accept="image/*">
+    <p class="hint">Shoot straight down from as far away as you can (zoom in a little), so tall tools don't look bigger than they are. The whole white area must be in frame.</p>
+   </div>
+   <div class="card">
+    <h2>White background size</h2>
+    <label for="preset">Preset</label>
+    <select id="preset"></select>
+    <div class="row">
+     <div><label for="bgw">Width mm</label><input type="number" id="bgw" step="0.1" min="20"></div>
+     <div><label for="bgh">Height mm</label><input type="number" id="bgh" step="0.1" min="20"></div>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="sm" id="savepreset">Save as preset</button><button class="sm" id="delpreset">Delete preset</button></div>
+    <p class="hint" id="panelhint">For the light panel, measure only the lit area, edge to edge, and save it here.</p>
+    <p class="hint" id="calhint"></p>
+   </div>
+   <div class="card">
+    <h2>Outline detection</h2>
+    <label for="thr">Darkness cut-off <span id="thrv"></span></label>
+    <input type="range" id="thr" min="0.1" max="0.95" step="0.01" value="0.5">
+    <div class="row"><button class="sm" id="autothr">Auto cut-off</button></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px;margin-top:10px"><input type="checkbox" id="shadow" style="width:22px;height:22px"> Ignore shadows (paper)</label>
+    <p class="hint">Green is what counts as tool, orange is what was ignored as shadow. If a shadow still sneaks in, slide the cut-off left until the orange covers it.</p>
+    <label for="smooth">Edge smoothing <span id="smoothv"></span></label>
+    <input type="range" id="smooth" min="0" max="2" step="0.1" value="0.5">
+    <label for="margin">Ignore border <span id="marginv"></span></label>
+    <input type="range" id="margin" min="0" max="20" step="0.5" value="4">
+    <label for="minarea">Smallest part <span id="minareav"></span></label>
+    <input type="range" id="minarea" min="20" max="3000" step="10" value="150">
+    <label for="clr">Default clearance (offset) <span id="clrv"></span></label>
+    <input type="range" id="clr" min="0" max="5" step="0.1" value="1">
+    <label for="dep">Default pocket depth mm</label>
+    <input type="number" id="dep" value="15" min="1" step="0.5">
+   </div>
+  </div>
+  <div>
+   <div class="stagebar">
+    <div class="seg" role="group" aria-label="View">
+     <button id="vPhoto" aria-pressed="true">Photo &amp; corners</button>
+     <button id="vFlat" aria-pressed="false">Straightened &amp; outlines</button>
+    </div>
+    <button class="sm" id="autocorners" disabled>Auto-find corners</button>
+    <span class="hint" id="stagehint" style="margin:0">Drag the four handles onto the corners of the white area.</span>
+   </div>
+   <div class="stage" id="stage"><canvas id="cv"></canvas><div class="empty" id="stageempty">Choose a photo of tools on the light panel or on paper to start.</div></div>
+   <div id="foundwrap" hidden>
+    <div class="stagebar" style="margin-top:14px"><h2 style="margin:0;flex:1">Found outlines</h2><input type="text" id="capfolder" list="folderlist" placeholder="Folder (optional)" aria-label="Save into folder" style="max-width:220px"><button class="pri" id="saveshapes">Save checked to library</button></div>
+    <p class="hint" style="margin-top:0">Tap an outline in the picture to tick or untick it. The library keeps the exact traced outline; clearance is applied when you place it on a board.</p>
+    <div class="found" id="found"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- LIBRARY -->
+<section id="tab-library" hidden>
+ <div class="stagebar"><h2 style="margin:0;flex:1 1 200px">Shape library</h2>
+  <input type="text" id="libsearch" placeholder="Search names" style="max-width:260px">
+  <button class="sm" id="libexport">Back up library (.json)</button>
+  <label class="sm" style="margin:0"><span class="hint" style="margin:0">Restore</span> <input type="file" id="libimport" accept=".json,application/json" style="max-width:220px"></label>
+ </div>
+ <div id="diskbar" class="hint" hidden><span>Library folder:</span> <code id="diskpath"></code> <button class="sm" id="diskopen">Open folder</button> <button class="sm" id="diskchange">Change folder…</button></div>
+ <datalist id="folderlist"></datalist>
+ <div class="libtop">
+  <div class="card">
+   <h2>Folders</h2>
+   <div class="row">
+    <div><label for="libfolder">Show</label><select id="libfolder"></select></div>
+   </div>
+   <div class="row" id="renamerow" hidden style="margin-top:8px">
+    <div><label for="foldername">Folder name</label><input type="text" id="foldername"></div>
+    <div style="flex:0 0 auto;align-self:end"><button class="sm" id="folderrename">Rename</button></div>
+   </div>
+   <p class="hint" style="margin-top:10px"><strong id="pickinfo">0 tools picked.</strong> Tick <em>Pick</em> on the tools below.</p>
+   <div class="row" style="margin-top:6px"><button class="sm" id="pickall">Pick all shown</button><button class="sm" id="pickclear">Clear picks</button></div>
+   <div class="row" style="margin-top:6px">
+    <div><label for="movefolder">Move picked tools to folder</label><input type="text" id="movefolder" list="folderlist" placeholder="Type a new or existing name"></div>
+    <div style="flex:0 0 auto;align-self:end"><button class="sm" id="movepicked">Move</button></div>
+   </div>
+   <p class="hint">Leave the name blank to take the picked tools out of their folder.<span id="folderhint"></span></p>
+  </div>
+  <div class="card" id="gencard">
+   <h2>Auto-generate a board</h2>
+   <label for="gsrc">Tools from</label><select id="gsrc"></select>
+   <label class="chk"><input type="checkbox" id="gston" checked> Station / workcell label</label>
+   <input type="text" id="gstation" placeholder="e.g. Station 4" aria-label="Station or workcell label text" style="margin-top:6px">
+   <label class="chk"><input type="checkbox" id="glab" checked> Name label under each tool</label>
+   <div class="row">
+    <div><label for="glmode">Label style</label><select id="glmode"><option value="recess">Recessed</option><option value="raise">Raised</option></select></div>
+    <div><label for="glsize">Text height mm</label><input type="number" id="glsize" value="7" min="3" step="0.5"></div>
+   </div>
+   <div class="row">
+    <div><label for="ghole">Finger holes</label><select id="ghole"><option value="circle">Round hole</option><option value="slot">Slot</option><option value="">None</option></select></div>
+    <div><label for="ghd">Width / Ø mm</label><input type="number" id="ghd" value="25" min="5" step="1"></div>
+   </div>
+   <div class="row">
+    <div><label for="ggap">Space between tools mm</label><input type="number" id="ggap" value="8" min="0" step="1"></div>
+    <div><label for="gm">Edge margin mm</label><input type="number" id="gm" value="10" min="0" step="1"></div>
+    <div><label for="gt">Thickness mm</label><input type="number" id="gt" value="20" min="2" step="0.5"></div>
+   </div>
+   <div class="row" style="margin-top:10px"><button class="pri" id="generate">Generate board</button></div>
+   <p class="hint" id="geninfo">Lays the tools out on a new board sized to fit them, with a finger hole at each tool's balance point.</p>
+  </div>
+ </div>
+ <div class="lib" id="lib"></div>
+ <p class="hint" id="libempty">No shapes yet. Capture a photo and save outlines to see them here.</p>
+</section>
+
+<!-- BOARD -->
+<section id="tab-board" hidden>
+ <div class="cols">
+  <div class="side">
+   <div class="card">
+    <h2>Board</h2>
+    <div class="row"><select id="boardsel" aria-label="Saved boards"></select></div>
+    <div class="row" style="margin-top:8px"><button class="sm" id="newboard">New board</button><button class="sm" id="delboard">Delete board</button></div>
+    <label for="bname">Name</label><input type="text" id="bname">
+    <div class="row">
+     <div><label for="bw">Width mm</label><input type="number" id="bw" min="20" step="1"></div>
+     <div><label for="bh">Height mm</label><input type="number" id="bh" min="20" step="1"></div>
+    </div>
+    <div class="row">
+     <div><label for="bt">Thickness mm</label><input type="number" id="bt" min="2" step="0.5"></div>
+     <div><label for="bm">Edge margin mm</label><input type="number" id="bm" min="0" step="1"></div>
+    </div>
+    <p class="hint">Pocket depth is set per tool and is capped so at least 1 mm of floor stays.</p>
+   </div>
+   <div class="card">
+    <h2>Print bed</h2>
+    <div class="row">
+     <div><label for="pbw">Bed width mm</label><input type="number" id="pbw" min="50" step="1"></div>
+     <div><label for="pbh">Bed depth mm</label><input type="number" id="pbh" min="50" step="1"></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px;margin-top:10px"><input type="checkbox" id="pdove" style="width:22px;height:22px" checked> Dovetail joints between pieces</label>
+    <div class="row">
+     <div><label for="pgap">Joint clearance mm</label><input type="number" id="pgap" min="0" max="1.5" step="0.05"></div>
+     <div><label for="pdsz">Dovetail size mm</label><input type="number" id="pdsz" min="6" max="40" step="1"></div>
+    </div>
+    <p class="hint" id="tileinfo">Boards bigger than the bed are split into pieces automatically.</p>
+   </div>
+   <div class="card">
+    <h2>Add from library</h2>
+    <div class="blist" id="addlist"></div>
+   </div>
+   <div class="card">
+    <h2>Finger holes &amp; labels</h2>
+    <p class="hint" style="margin-top:0">Select a tool first to attach these to it; they then move and rotate with the tool.</p>
+    <div class="row">
+     <div><label for="fhkind">Finger hole</label><select id="fhkind"><option value="circle">Round hole</option><option value="slot">Slot</option></select></div>
+     <div><label for="fhw">Width / Ø mm</label><input type="number" id="fhw" value="25" min="5" step="1"></div>
+     <div><label for="fhl">Slot length mm</label><input type="number" id="fhl" value="50" min="5" step="1"></div>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="sm" id="addhole">Add finger hole</button></div>
+    <label for="lbtext">Label text</label><input type="text" id="lbtext" placeholder="Uses the tool's name if empty">
+    <div class="row">
+     <div><label for="lbmode">Style</label><select id="lbmode"><option value="recess">Recessed</option><option value="raise">Raised</option></select></div>
+     <div><label for="lbsize">Text height mm</label><input type="number" id="lbsize" value="8" min="3" step="0.5"></div>
+     <div><label for="lbamt">Depth / height mm</label><input type="number" id="lbamt" value="1" min="0.2" step="0.1"></div>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="sm" id="addlabel">Add label</button></div>
+   </div>
+   <div class="card">
+    <h2>Board labels</h2>
+    <label class="chk" style="margin-top:0"><input type="checkbox" id="tlabels"> Tool name labels</label>
+    <p class="hint">Turns every tool's name label on or off at once. Labels you edited keep their text and place.</p>
+    <label class="chk"><input type="checkbox" id="ston"> Station / workcell label</label>
+    <input type="text" id="sttext" placeholder="e.g. Station 4" aria-label="Station or workcell label text" style="margin-top:6px">
+   </div>
+   <div class="card" id="selcard" hidden>
+    <h2 id="selname">Selected</h2>
+    <div data-for="label">
+     <label for="stext">Label text</label><input type="text" id="stext">
+     <div class="row">
+      <div><label for="smode">Style</label><select id="smode"><option value="recess">Recessed</option><option value="raise">Raised</option></select></div>
+      <div><label for="ssize">Text height mm</label><input type="number" id="ssize" min="3" step="0.5"></div>
+      <div><label for="samt">Depth / height mm</label><input type="number" id="samt" min="0.2" step="0.1"></div>
+     </div>
+    </div>
+    <div data-for="tool hole">
+     <label for="sdepr">Sinks into board <span id="sdepv"></span></label>
+     <div class="row" style="align-items:center"><input type="range" id="sdepr" min="1" max="19" step="0.5" style="flex:3 1 140px"><input type="number" id="sdep" step="0.5" min="0.5" style="flex:1 1 70px" aria-label="Pocket depth mm"></div>
+    </div>
+    <label for="srotr">Rotation <span id="srotv"></span></label>
+    <div class="row" style="align-items:center"><input type="range" id="srotr" min="-180" max="180" step="1" style="flex:3 1 140px"><input type="number" id="srot" step="1" style="flex:1 1 70px" aria-label="Rotation degrees"></div>
+    <div class="row" style="margin-top:6px">
+     <button class="sm" data-rot="-90">−90°</button><button class="sm" data-rot="-15">−15°</button><button class="sm" data-rot="-1">−1°</button><button class="sm" data-rot="1">+1°</button><button class="sm" data-rot="15">+15°</button><button class="sm" data-rot="90">+90°</button>
+    </div>
+    <div class="row" data-for="tool">
+     <div><label for="sclr">Clearance mm</label><input type="number" id="sclr" step="0.1" min="0"></div>
+     <div style="align-self:end"><button class="sm" id="flip" style="width:100%">Flip</button></div>
+    </div>
+    <div class="row" data-for="hole">
+     <div><label for="sd">Width / Ø mm</label><input type="number" id="sd" step="1" min="5"></div>
+     <div><label for="slen">Slot length mm</label><input type="number" id="slen" step="1" min="5"></div>
+    </div>
+    <div class="row" style="margin-top:8px" data-for="tool"><button class="sm" id="toollabel">Add name label</button><button class="sm" id="toolhole">Add finger hole</button></div>
+    <div class="row" style="margin-top:8px"><button class="sm" id="dup">Duplicate</button><button class="sm" id="del">Remove</button></div>
+    <p class="hint">Keys: arrows nudge 1 mm (Shift 10), <span class="k">[</span> <span class="k">]</span> rotate 1° (Shift 15°), <span class="k">R</span> 90°, <span class="k">Del</span> remove.</p>
+   </div>
+  </div>
+  <div>
+   <div class="stagebar">
+    <button class="sm" id="arrange">Auto-arrange</button>
+    <button class="sm" id="fitboard">Shrink board to fit</button>
+    <button class="sm" id="repack">Pack &amp; size board</button>
+    <span class="hint" id="bwarn" style="margin:0"></span>
+   </div>
+   <div class="stage" id="bstage" style="background:var(--panel)"><canvas id="bcv"></canvas><div class="empty" id="bempty" style="color:var(--mute)">Add tools from the library on the left.</div></div>
+   <div class="stagebar" style="margin-top:14px">
+    <button class="pri" id="exstl">Export STL</button>
+    <button id="exsvg">Export SVG (1:1)</button>
+    <button id="cpdxf">Copy DXF</button>
+    <button id="pv3d">3D preview</button>
+    <span class="hint" id="exinfo" style="margin:0"></span>
+   </div>
+   <div id="view3d" hidden></div>
+   <p class="legend">Shaded area is the pocket with clearance; the dark line is the traced tool. Pockets that overlap merge into one cavity. Print the SVG at 100% to check the fit on paper before printing the board.</p>
+  </div>
+ </div>
+</section>
+</main>
+<script>/*EARCUT*/</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
+<script>
+{
+/*MODULES*/
+}
+</script>
+</body>
+</html>

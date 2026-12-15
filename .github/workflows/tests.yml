@@ -1,0 +1,52 @@
+name: Tests
+
+# Checks that the built files match src/, then runs the unit tests (Node, on Linux and Windows)
+# and the browser tests (Chromium on the built browser and installable pages, and the desktop
+# app itself in Electron).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Built files are up to date
+        run: python build.py --check
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: node --test "tests/unit/*.test.js"
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm ci --prefix desktop
+      - name: Browser and desktop app tests
+        run: xvfb-run -a npm run test:e2e

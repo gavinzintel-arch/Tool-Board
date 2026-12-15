@@ -1,4 +1,4 @@
-// Exposes the library-folder API to the page as window.tbmDesktop (see the storage section of src.html).
+// Exposes the library-folder API to the page as window.tbmDesktop (see src/js/storage.js).
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('tbmDesktop', {

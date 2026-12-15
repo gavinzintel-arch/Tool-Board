@@ -1,0 +1,21 @@
+# Script modules, in the order build.py joins them into the page.
+# They share one scope (a block inside one <script>), so a module can use anything
+# defined by an earlier one; functions can also be used before they are defined.
+js/core.js
+js/geometry.js
+js/storage.js
+js/ui.js
+js/presets.js
+js/capture.js
+js/library.js
+js/folders.js
+js/board.js
+js/autogen.js
+js/board-labels.js
+js/board-canvas.js
+js/model.js
+js/tiling.js
+js/mesh.js
+js/export.js
+js/preview3d.js
+js/main.js

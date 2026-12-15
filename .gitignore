@@ -3,3 +3,4 @@ __pycache__/
 desktop/node_modules/
 desktop/web/
 desktop/dist/
+node_modules/
