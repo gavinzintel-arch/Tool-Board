@@ -27,7 +27,7 @@ $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
 function openPhoto(){
  const R=C.raw,prof=currentCam(),L=lensFor(prof,R.w,R.h);let data=R.ctx.getImageData(0,0,R.w,R.h).data,img=R.canvas;C.lens=null;
  if(L){data=undistortRGBA(data,R.w,R.h,L);const c=document.createElement('canvas');c.width=R.w;c.height=R.h;const id=new ImageData(R.w,R.h);id.data.set(data);c.getContext('2d').putImageData(id,0,0);img=c;C.lens={prof,L}}
- C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];C.showEdge=false;
+ C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];C.showEdge=false;C.strokes=[];editState();
  $('#stageempty').hidden=true;$('#autocorners').disabled=false;
  C.quad=findCorners();detectPlate();setView('photo');renderLensStat();
  if(C.quad.auto||C.plate){warp();setView('flat')}
@@ -113,6 +113,14 @@ function warp(){
  if(firstTime||!S.prefs.manualThr){$('#thr').value=auto.toFixed(2)}
  labels();processFlat();drawStage();
 }
+/* hand edits as a pixel layer: 1 added, -1 erased, 0 untouched. strokes: [{mode:'add'|'erase', r (mm), pts:[[x,y] mm]}],
+   painted in order, so a later stroke wins */
+function paintStrokes(strokes,w,h,res){const P=new Int8Array(w*h);
+ for(const s of strokes||[]){const v=s.mode==='add'?1:-1,R=s.r*res,R2=R*R,step=Math.max(0.5,R/3);
+  const dot=(cx,cy)=>{for(let y=Math.max(0,Math.floor(cy-R));y<=Math.min(h-1,Math.ceil(cy+R));y++)for(let x=Math.max(0,Math.floor(cx-R));x<=Math.min(w-1,Math.ceil(cx+R));x++){const dx=x+.5-cx,dy=y+.5-cy;if(dx*dx+dy*dy<=R2)P[y*w+x]=v}};
+  const pts=s.pts.map(([x,y])=>[x*res,y*res]);dot(pts[0][0],pts[0][1]);
+  for(let i=1;i<pts.length;i++){const[a,b]=[pts[i-1],pts[i]],L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.ceil(L/step);for(let k=1;k<=n;k++)dot(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n)}}
+ return P}
 /* The lit panel (or the paper) in the straightened view, so the panel's frame and the table around it are never
    traced as tools, even where the corner handles take in some of the frame or its edges don't come out straight.
    The panel is the biggest bright area; its convex hull also takes in the tools lying on it. Returns
@@ -145,6 +153,9 @@ function processFlat(){
   for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(h,Math.ceil(Math.max(...ys)));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(w,Math.ceil(Math.max(...xs)));x++)if(inPoly((x+.5)/res,(y+.5)/res,pl))dark[y*w+x]=0,blk[y*w+x]=1}
  const sr=Math.round(p.smooth*res);
  if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5&&!blk[i]?1:0}
+ // hand edits (Add / Erase brush): added pixels count as tool, erased ones never do, not even by growing through a halo
+ const paint=paintStrokes(C.strokes,w,h,res);
+ for(let i=0;i<w*h;i++)if(paint[i]>0){dark[i]=1;blk[i]=0;edge[i]=0}else if(paint[i]<0){dark[i]=0;blk[i]=1}
  {const ov=new ImageData(w,h),d=ov.data,top=shadow?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
   F.ov=ov}
  const prev=C.shapes,lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0,skipped=0;
@@ -167,7 +178,9 @@ function processFlat(){
   let M=m,MW=bw,MH=bh,ox=x0-1,oy=y0-1,cut=p.thr,px=qt,looks=false,refl=false;
   if(!shadow){const r=haloTrace(n,w,h,m,bw,bh,ox,oy,p.thr,res,k=>blk[k]||(dark[k]&&lab[k]!==id));looks=r.looks;
    refl=old&&old.reflSet!=null?old.reflSet:looks;
-   if(refl){M=r.mask;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;cut=r.cut;px=r.px;const d=F.ov.data;
+   if(!refl&&r.notchPx>qt){M=r.notch;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;px=r.notchPx}
+   if(refl){M=r.mask;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;cut=r.cut;px=r.px}
+   if(M!==m){const d=F.ov.data;
     for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const X=x+ox,Y=y+oy;if(M[y*MW+x]&&X>=0&&Y>=0&&X<w&&Y<h){const k=(Y*w+X)*4;d[k]=29;d[k+1]=200;d[k+2]=110;d[k+3]=110}}}}
   const rings=traceRings(M,MW,MH);let best=null,ba=0;for(const r of rings){const a=area(r);if(a>ba){ba=a;best=r}}
   if(!best)continue;
@@ -223,7 +236,14 @@ $('#saveshapes').onclick=async()=>{
  toast(ok+' shape'+(ok===1?'':'s')+' saved to the library'+($('#capfolder').value.trim()?' in '+canonFolder($('#capfolder').value):''));updateCount();renderFolders();
 };
 
-function setView(v){C.view=v;$('#vPhoto').setAttribute('aria-pressed',v==='photo');$('#vFlat').setAttribute('aria-pressed',v==='flat');$('#stagehint').textContent=v==='photo'?'Drag the four handles onto the corners of the glowing or white area itself, not the panel frame, then open the straightened view.':'Tap an outline to tick or untick it. The grid is 10 mm.';drawStage()}
+function setView(v){C.view=v;$('#edittools').hidden=v!=='flat'||!C.flat;$('#vPhoto').setAttribute('aria-pressed',v==='photo');$('#vFlat').setAttribute('aria-pressed',v==='flat');$('#stagehint').textContent=v==='photo'?'Drag the four handles onto the corners of the glowing or white area itself, not the panel frame, then open the straightened view.':'Tap an outline to tick or untick it, or pick Add or Erase and paint over the picture to fix an outline. The grid is 10 mm.';drawStage()}
+/* outline tools on the straightened view: Tick (tap an outline), Add and Erase (paint with the brush) */
+C.tool='pick';C.strokes=[];C.stroke=null;
+function editState(){$('#editundo').disabled=$('#editclear').disabled=!C.strokes.length;cv.style.touchAction=C.view==='flat'&&C.tool!=='pick'?'none':''}
+document.querySelectorAll('#edittools [data-tool]').forEach(b=>b.onclick=()=>{C.tool=b.dataset.tool;document.querySelectorAll('#edittools [data-tool]').forEach(o=>o.setAttribute('aria-pressed',o===b));editState()});
+$('#brush').oninput=()=>{$('#brushv').textContent=(+$('#brush').value)+' mm'};
+$('#editundo').onclick=()=>{C.strokes.pop();editState();if(C.flat){processFlat();drawStage()}};
+$('#editclear').onclick=()=>{C.strokes=[];editState();if(C.flat){processFlat();drawStage()}};
 $('#vPhoto').onclick=()=>setView('photo');
 $('#vFlat').onclick=()=>{if(!C.img)return;warp();setView('flat')};
 
@@ -262,11 +282,15 @@ function drawStage(){
   ctx.font=`700 ${14/sc}px Inter,sans-serif`;ctx.fillStyle=s.on?'#0b6b3a':'#e0483e';ctx.textAlign='center';ctx.fillText('#'+(i+1),s.cx,s.cy-s.h/2-4/sc)});
 }
 function stagePt(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/stageScale,(e.clientY-r.top)/stageScale]}
+const strokeDot=(x,y)=>{const s=C.stroke;ctx.beginPath();ctx.arc(x,y,s.r,0,7);ctx.fillStyle=s.mode==='add'?'rgba(29,200,110,.55)':'rgba(224,72,62,.45)';ctx.fill()};
 cv.addEventListener('pointerdown',e=>{if(!C.img)return;const[x,y]=stagePt(e);
+ if(C.view==='flat'&&C.flat&&C.tool!=='pick'){C.stroke={mode:C.tool,r:+$('#brush').value/2,pts:[[x,y]]};cv.setPointerCapture(e.pointerId);strokeDot(x,y);e.preventDefault();return}
  if(C.view==='photo'){let bi=-1,bd=40/stageScale;C.quad.pts.forEach((p,i)=>{const d=Math.hypot(p[0]-x,p[1]-y);if(d<bd){bd=d;bi=i}});if(bi>=0){C.drag=bi;cv.setPointerCapture(e.pointerId);drawStage()}}
  else{for(let i=C.shapes.length-1;i>=0;i--)if(inPoly(x,y,C.shapes[i].abs)){C.shapes[i].on=!C.shapes[i].on;renderFound();drawStage();break}}});
-cv.addEventListener('pointermove',e=>{if(C.drag<0)return;const[x,y]=stagePt(e);C.quad.pts[C.drag]=[Math.max(0,Math.min(C.iw,x)),Math.max(0,Math.min(C.ih,y))];drawStage()});
-const endDrag=()=>{if(C.drag>=0){C.drag=-1;C.quad.auto=true;drawStage()}};
+cv.addEventListener('pointermove',e=>{if(C.stroke){const[x,y]=stagePt(e),p=C.stroke.pts[C.stroke.pts.length-1];if(Math.hypot(x-p[0],y-p[1])>=C.stroke.r/4){C.stroke.pts.push([x,y]);strokeDot(x,y)}return}
+ if(C.drag<0)return;const[x,y]=stagePt(e);C.quad.pts[C.drag]=[Math.max(0,Math.min(C.iw,x)),Math.max(0,Math.min(C.ih,y))];drawStage()});
+const endDrag=()=>{if(C.stroke){C.strokes.push(C.stroke);C.stroke=null;editState();processFlat();drawStage();return}
+ if(C.drag>=0){C.drag=-1;C.quad.auto=true;drawStage()}};
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 new ResizeObserver(()=>{drawStage();drawBoard()}).observe(document.body);
 

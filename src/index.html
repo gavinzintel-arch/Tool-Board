@@ -89,6 +89,17 @@
     <button class="sm" id="autocorners" disabled>Auto-find corners</button>
     <span class="hint" id="stagehint" style="margin:0">Drag the four handles onto the corners of the white area.</span>
    </div>
+   <div class="stagebar edittools" id="edittools" hidden>
+    <div class="seg" role="group" aria-label="Outline tool">
+     <button data-tool="pick" aria-pressed="true">Tick</button>
+     <button data-tool="add" aria-pressed="false">Add</button>
+     <button data-tool="erase" aria-pressed="false">Erase</button>
+    </div>
+    <label for="brush" class="brushl">Brush <span id="brushv">3 mm</span></label>
+    <input type="range" id="brush" min="1" max="15" step="0.5" value="3" aria-label="Brush size">
+    <button class="sm" id="editundo" disabled>Undo</button>
+    <button class="sm" id="editclear" disabled>Clear edits</button>
+   </div>
    <div class="stage" id="stage"><canvas id="cv"></canvas><div class="empty" id="stageempty">Choose a photo of tools on the light panel or on paper to start.</div></div>
    <div id="foundwrap" hidden>
     <div class="stagebar" style="margin-top:14px"><h2 style="margin:0;flex:1">Found outlines</h2><input type="text" id="capfolder" list="folderlist" placeholder="Folder (optional)" aria-label="Save into folder" style="max-width:220px"><button class="pri" id="saveshapes">Save checked to library</button></div>
