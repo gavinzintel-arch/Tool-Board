@@ -68,3 +68,9 @@ jobs:
             The app isn't code-signed, so Windows SmartScreen may warn the first time. Choose **More info**, then **Run anyway**.
           files: desktop/dist/*.exe
           overwrite_files: true
+      - name: Add the release notes from CHANGELOG.md
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node .github/scripts/release-notes.js ${{ steps.ver.outputs.version }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}

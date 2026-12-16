@@ -1,0 +1,26 @@
+name: Release notes
+
+# Copies the notes in CHANGELOG.md onto every GitHub release they belong to, whenever the
+# changelog changes on main. New releases get their notes from the Windows desktop app workflow.
+on:
+  push:
+    branches: [main]
+    paths: ['CHANGELOG.md', '.github/scripts/release-notes.js', '.github/workflows/release-notes.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Add notes to releases
+        run: node .github/scripts/release-notes.js
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
