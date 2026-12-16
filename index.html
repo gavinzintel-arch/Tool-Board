@@ -56,6 +56,9 @@ button:disabled{opacity:.4;cursor:default}
 .fitem.on{border-color:var(--ink);box-shadow:inset 4px 0 0 var(--mint)}
 .fitem input[type=checkbox]{width:22px;height:22px;margin:10px 0 0}
 .fitem .meta{font-size:13px;color:var(--mute)}
+.edittools{margin-top:-4px}
+.edittools .brushl{margin:0}
+.edittools input[type=range]{flex:0 1 160px}
 .fopts{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:6px}
 .fopts .chk{display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-size:14px}
 .fopts .chk input[type=checkbox]{margin:0;width:18px;height:18px}
@@ -219,6 +222,17 @@ code{overflow-wrap:anywhere}
     </div>
     <button class="sm" id="autocorners" disabled>Auto-find corners</button>
     <span class="hint" id="stagehint" style="margin:0">Drag the four handles onto the corners of the white area.</span>
+   </div>
+   <div class="stagebar edittools" id="edittools" hidden>
+    <div class="seg" role="group" aria-label="Outline tool">
+     <button data-tool="pick" aria-pressed="true">Tick</button>
+     <button data-tool="add" aria-pressed="false">Add</button>
+     <button data-tool="erase" aria-pressed="false">Erase</button>
+    </div>
+    <label for="brush" class="brushl">Brush <span id="brushv">3 mm</span></label>
+    <input type="range" id="brush" min="1" max="15" step="0.5" value="3" aria-label="Brush size">
+    <button class="sm" id="editundo" disabled>Undo</button>
+    <button class="sm" id="editclear" disabled>Clear edits</button>
    </div>
    <div class="stage" id="stage"><canvas id="cv"></canvas><div class="empty" id="stageempty">Choose a photo of tools on the light panel or on paper to start.</div></div>
    <div id="foundwrap" hidden>
@@ -567,17 +581,22 @@ function smoothRing(ring,off,sig,tol){const p=resamplePath(crackPoints(ring,off)
 const HALO_CUT=0.9,   // brightness (panel = 1) below which a pixel next to the tool still counts as tool
  HALO_MAX=4,          // mm the outline may grow past the dark core
  HALO_LOOKS=0.6,      // mean halo width (mm) above which a tool looks shiny
- HALO_STREAKS=0.03;   // share of the tool that is streaked; with a halo of half HALO_LOOKS, also looks shiny
+ HALO_STREAKS=0.03,   // share of the tool that is streaked; with a halo of half HALO_LOOKS, also looks shiny
+ NOTCH=6;             // mm: on any tool, grey notches up to twice this wide in the dark outline are filled in
 /* n: brightness, normalised to the panel (w × h). core: the tool's mask (1 = tool, holes filled), bw × bh,
    whose top-left pixel is at ox,oy in n. blocked(k): true for pixels of n that must not be grown into
    (other tools, the border, the calibration plate). thr: the darkness cut-off. res: pixels per mm.
    Returns the grown mask in a bigger box (mask, bw, bh, ox, oy), its pixel count, the cut-off for tracing
-   its edge, the mean halo width in mm, the streaked share, and looks (whether it looks shiny). */
+   its edge, the mean halo width in mm, the streaked share, and looks (whether it looks shiny).
+   notch is the same box for a tool traced normally: the dark core with notches filled where a shiny part
+   (a polished blade or nose on a plastic tool) meets the edge. Only grey pixels the halo reaches that lie in
+   a gap of the core no wider than 2 × NOTCH mm are added, so straight and convex edges don't move. */
 function haloTrace(n,w,h,core,cw,ch,cox,coy,thr,res,blocked){
- const cut=Math.max(thr,HALO_CUT),G=Math.ceil(HALO_MAX*res),bw=cw+2*G,bh=ch+2*G,ox=cox-G,oy=coy-G;
+ // the box leaves room around the core for the growth (G) and for the notch closing (NOTCH), which needs a margin
+ const cut=Math.max(thr,HALO_CUT),G=Math.ceil(HALO_MAX*res),P=Math.max(G,Math.ceil(NOTCH*res))+2,bw=cw+2*P,bh=ch+2*P,ox=cox-P,oy=coy-P;
  const m=new Uint8Array(bw*bh),dist=new Int32Array(bw*bh).fill(-1),q=new Int32Array(bw*bh);let qt=0,coreA=0,perim=0,streak=0,inner=0;
  const nAt=k=>{const X=k%bw+ox,Y=((k/bw)|0)+oy;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
- for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){if(!core[y*cw+x])continue;const k=(y+G)*bw+x+G;m[k]=1;dist[k]=0;q[qt++]=k;coreA++;
+ for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){if(!core[y*cw+x])continue;const k=(y+P)*bw+x+P;m[k]=1;dist[k]=0;q[qt++]=k;coreA++;
   const edge=!(x>0&&core[y*cw+x-1]&&x<cw-1&&core[y*cw+x+1]&&y>0&&core[(y-1)*cw+x]&&y<ch-1&&core[(y+1)*cw+x]);
   if(edge)perim++;else{inner++;const v=nAt(k);if(v>=thr&&v<cut)streak++}}
  // grow outward, a pixel ring at a time, through pixels darker than the halo cut-off
@@ -587,7 +606,7 @@ function haloTrace(n,w,h,core,cw,ch,cox,coy,thr,res,blocked){
    const X=nb%bw+ox,Y=((nb/bw)|0)+oy;if(X<0||Y<0||X>=w||Y>=h)continue;const K=Y*w+X;
    if(n[K]>=cut||blocked(K)){dist[nb]=-2;continue}
    dist[nb]=d+1;m[nb]=1;q[qt++]=nb}}
- const grown=qt;
+ const grown=qt,reach=m.slice();
  // fill what the halo now closes in: streaks that reached the edge and any other gaps
  const out=new Uint8Array(bw*bh);let a=0,b=0;
  for(let x=0;x<bw;x++)for(const y of[0,bh-1]){const k=y*bw+x;if(!m[k]&&!out[k]){out[k]=1;q[b++]=k}}
@@ -595,7 +614,16 @@ function haloTrace(n,w,h,core,cw,ch,cox,coy,thr,res,blocked){
  while(a<b){const k=q[a++],x=k%bw,y=(k/bw)|0;for(const nb of[x>0?k-1:-1,x<bw-1?k+1:-1,y>0?k-bw:-1,y<bh-1?k+bw:-1])if(nb>=0&&!out[nb]&&!m[nb]){out[nb]=1;q[b++]=nb}}
  let px=0;for(let k=0;k<m.length;k++){m[k]=out[k]?0:1;px+=m[k]}
  const haloW=perim?(grown-coreA)/perim/res:0,streaks=inner?streak/inner:0;
- return{mask:m,bw,bh,ox,oy,px,cut,haloW,streaks,looks:haloW>=HALO_LOOKS||(haloW>=HALO_LOOKS/2&&streaks>=HALO_STREAKS)};
+ // notches: the core closed with a NOTCH-mm square (grow, then shrink), kept only where the halo reached
+ const c0=new Uint8Array(bw*bh);for(let y=0;y<ch;y++)for(let x=0;x<cw;x++)if(core[y*cw+x])c0[(y+P)*bw+x+P]=1;
+ const r=Math.max(1,Math.round(NOTCH*res)),d1=boxMean(c0,bw,bh,r),dil=new Uint8Array(bw*bh);for(let k=0;k<dil.length;k++)dil[k]=d1[k]>0?1:0;
+ const d2=boxMean(dil,bw,bh,r),notch=new Uint8Array(bw*bh);let npx=0;
+ for(let k=0;k<notch.length;k++){notch[k]=c0[k]||(reach[k]&&d2[k]>0.9999)?1:0}
+ {const o=new Uint8Array(bw*bh);let a2=0,b2=0;const Q=new Int32Array(bw*bh);
+  for(let k=0;k<bw*bh;k++){const x=k%bw,y=(k/bw)|0;if((x===0||y===0||x===bw-1||y===bh-1)&&!notch[k]){o[k]=1;Q[b2++]=k}}
+  while(a2<b2){const k=Q[a2++],x=k%bw,y=(k/bw)|0;for(const nb of[x>0?k-1:-1,x<bw-1?k+1:-1,y>0?k-bw:-1,y<bh-1?k+bw:-1])if(nb>=0&&!o[nb]&&!notch[nb]){o[nb]=1;Q[b2++]=nb}}
+  for(let k=0;k<notch.length;k++){notch[k]=o[k]?0:1;npx+=notch[k]}}
+ return{mask:m,bw,bh,ox,oy,px,cut,haloW,streaks,notch,notchPx:npx,looks:haloW>=HALO_LOOKS||(haloW>=HALO_LOOKS/2&&streaks>=HALO_STREAKS)};
 }
 /* ---------- storage ---------- */
 const S={mode:'local',db:null,uid:null,shapes:[],boards:[],prefs:{}};
@@ -1030,7 +1058,7 @@ $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
 function openPhoto(){
  const R=C.raw,prof=currentCam(),L=lensFor(prof,R.w,R.h);let data=R.ctx.getImageData(0,0,R.w,R.h).data,img=R.canvas;C.lens=null;
  if(L){data=undistortRGBA(data,R.w,R.h,L);const c=document.createElement('canvas');c.width=R.w;c.height=R.h;const id=new ImageData(R.w,R.h);id.data.set(data);c.getContext('2d').putImageData(id,0,0);img=c;C.lens={prof,L}}
- C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];
+ C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];C.showEdge=false;C.strokes=[];editState();
  $('#stageempty').hidden=true;$('#autocorners').disabled=false;
  C.quad=findCorners();detectPlate();setView('photo');renderLensStat();
  if(C.quad.auto||C.plate){warp();setView('flat')}
@@ -1112,25 +1140,63 @@ function warp(){
  const img=new ImageData(ow,oh);for(let i=0;i<g.length;i++){img.data[i*4]=img.data[i*4+1]=img.data[i*4+2]=g[i];img.data[i*4+3]=255}
  const fc=document.createElement('canvas');fc.width=ow;fc.height=oh;fc.getContext('2d').putImageData(img,0,0);
  const firstTime=!C.flat;
- C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H,plate:fr.plate};
+ C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H,plate:fr.plate,lit:litArea(n,ow,oh)};
  if(firstTime||!S.prefs.manualThr){$('#thr').value=auto.toFixed(2)}
  labels();processFlat();drawStage();
+}
+/* hand edits as a pixel layer: 1 added, -1 erased, 0 untouched. strokes: [{mode:'add'|'erase', r (mm), pts:[[x,y] mm]}],
+   painted in order, so a later stroke wins */
+function paintStrokes(strokes,w,h,res){const P=new Int8Array(w*h);
+ for(const s of strokes||[]){const v=s.mode==='add'?1:-1,R=s.r*res,R2=R*R,step=Math.max(0.5,R/3);
+  const dot=(cx,cy)=>{for(let y=Math.max(0,Math.floor(cy-R));y<=Math.min(h-1,Math.ceil(cy+R));y++)for(let x=Math.max(0,Math.floor(cx-R));x<=Math.min(w-1,Math.ceil(cx+R));x++){const dx=x+.5-cx,dy=y+.5-cy;if(dx*dx+dy*dy<=R2)P[y*w+x]=v}};
+  const pts=s.pts.map(([x,y])=>[x*res,y*res]);dot(pts[0][0],pts[0][1]);
+  for(let i=1;i<pts.length;i++){const[a,b]=[pts[i-1],pts[i]],L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.ceil(L/step);for(let k=1;k<=n;k++)dot(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n)}}
+ return P}
+/* The lit panel (or the paper) in the straightened view, so the panel's frame and the table around it are never
+   traced as tools, even where the corner handles take in some of the frame or its edges don't come out straight.
+   The panel is the biggest bright area; its convex hull also takes in the tools lying on it. Returns
+   {in: 1 inside, per pixel; poly: the hull in pixels}, or null when no clear bright area is found. */
+const LIT_CUT=0.85;
+function litArea(n,w,h){
+ const lab=new Uint8Array(w*h),q=new Int32Array(w*h);let best=null;
+ for(let i=0;i<w*h;i++){if(lab[i]||n[i]<LIT_CUT)continue;let qh=0,qt=0;q[qt++]=i;lab[i]=1;
+  while(qh<qt){const k=q[qh++],x=k%w;for(const nb of[x>0?k-1:-1,x<w-1?k+1:-1,k>=w?k-w:-1,k+w<w*h?k+w:-1])if(nb>=0&&!lab[nb]&&n[nb]>=LIT_CUT){lab[nb]=1;q[qt++]=nb}}
+  if(!best||qt>best.n)best={n:qt,px:q.slice(0,qt)}}
+ if(!best||best.n<w*h*0.3)return null;
+ // hull from each row's leftmost and rightmost pixel of the area
+ const lo=new Int32Array(h).fill(w),hi=new Int32Array(h).fill(-1);
+ for(const k of best.px){const x=k%w,y=(k/w)|0;if(x<lo[y])lo[y]=x;if(x>hi[y])hi[y]=x}
+ const pts=[];for(let y=0;y<h;y++)if(hi[y]>=0)pts.push([lo[y],y],[lo[y],y+1],[hi[y]+1,y],[hi[y]+1,y+1]);
+ const poly=hullOf(pts);if(poly.length<3)return null;
+ const inside=new Uint8Array(w*h);
+ for(let y=0;y<h;y++){const Y=y+.5,xs=[];for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];if((a[1]<=Y)!==(b[1]<=Y))xs.push(a[0]+(Y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}
+  xs.sort((a,b)=>a-b);for(let j=0;j+1<xs.length;j+=2)for(let x=Math.max(0,Math.ceil(xs[j]-.5));x<Math.min(w,Math.ceil(xs[j+1]-.5));x++)inside[y*w+x]=1}
+ return{in:inside,poly};
 }
 function processFlat(){
  const F=C.flat,p=params(),{w,h,res,n}=F;
  const dark=new Uint8Array(w*h),mg=Math.round(p.margin*res),blk=new Uint8Array(w*h).fill(1),shadow=$('#shadow').checked;
- for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++){dark[y*w+x]=n[y*w+x]<p.thr?1:0;blk[y*w+x]=0}
+ // what is traced: inside the lit area and at least "Ignore border" in from its edge and the view's edge
+ const edge=new Uint8Array(w*h).fill(1);for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++)edge[y*w+x]=F.lit&&!F.lit.in[y*w+x]?1:0;
+ if(F.lit&&mg>0){const b=boxMean(edge,w,h,mg);for(let i=0;i<edge.length;i++)edge[i]=b[i]>0?1:0}
+ for(let i=0;i<w*h;i++)if(!edge[i]){dark[i]=n[i]<p.thr?1:0;blk[i]=0}
  if(F.plate){const pl=F.plate,xs=pl.map(q=>q[0]*res),ys=pl.map(q=>q[1]*res);// the plate itself is not a tool
   for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(h,Math.ceil(Math.max(...ys)));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(w,Math.ceil(Math.max(...xs)));x++)if(inPoly((x+.5)/res,(y+.5)/res,pl))dark[y*w+x]=0,blk[y*w+x]=1}
  const sr=Math.round(p.smooth*res);
- if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5?1:0}
+ if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5&&!blk[i]?1:0}
+ // hand edits (Add / Erase brush): added pixels count as tool, erased ones never do, not even by growing through a halo
+ const paint=paintStrokes(C.strokes,w,h,res);
+ for(let i=0;i<w*h;i++)if(paint[i]>0){dark[i]=1;blk[i]=0;edge[i]=0}else if(paint[i]<0){dark[i]=0;blk[i]=1}
  {const ov=new ImageData(w,h),d=ov.data,top=shadow?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
   F.ov=ov}
- const prev=C.shapes,lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0;
- for(let i=0;i<w*h;i++){if(!dark[i]||lab[i])continue;id++;let qh=0,qt=0,x0=w,x1=0,y0=h,y1=0;q[qt++]=i;lab[i]=id;
+ const prev=C.shapes,lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0,skipped=0;
+ for(let i=0;i<w*h;i++){if(!dark[i]||lab[i])continue;id++;let qh=0,qt=0,x0=w,x1=0,y0=h,y1=0,touch=false;q[qt++]=i;lab[i]=id;
   while(qh<qt){const k=q[qh++],x=k%w,y=(k/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+   if(!touch&&(x===0||y===0||x===w-1||y===h-1||edge[k-1]||edge[k+1]||edge[k-w]||edge[k+w]))touch=true;
    if(x>0&&dark[k-1]&&!lab[k-1]){lab[k-1]=id;q[qt++]=k-1}if(x<w-1&&dark[k+1]&&!lab[k+1]){lab[k+1]=id;q[qt++]=k+1}if(y>0&&dark[k-w]&&!lab[k-w]){lab[k-w]=id;q[qt++]=k-w}if(y<h-1&&dark[k+w]&&!lab[k+w]){lab[k+w]=id;q[qt++]=k+w}}
   if(qt<minPx)continue;
+  // touching the border: the panel's frame or something hanging off the panel, not a tool lying on it
+  if(touch&&!C.showEdge){skipped++;continue}
   const bw=x1-x0+3,bh=y1-y0+3,m=new Uint8Array(bw*bh);
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(lab[y*w+x]===id)m[(y-y0+1)*bw+(x-x0+1)]=1;
   // fill holes: flood outside from the border
@@ -1143,7 +1209,9 @@ function processFlat(){
   let M=m,MW=bw,MH=bh,ox=x0-1,oy=y0-1,cut=p.thr,px=qt,looks=false,refl=false;
   if(!shadow){const r=haloTrace(n,w,h,m,bw,bh,ox,oy,p.thr,res,k=>blk[k]||(dark[k]&&lab[k]!==id));looks=r.looks;
    refl=old&&old.reflSet!=null?old.reflSet:looks;
-   if(refl){M=r.mask;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;cut=r.cut;px=r.px;const d=F.ov.data;
+   if(!refl&&r.notchPx>qt){M=r.notch;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;px=r.notchPx}
+   if(refl){M=r.mask;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;cut=r.cut;px=r.px}
+   if(M!==m){const d=F.ov.data;
     for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const X=x+ox,Y=y+oy;if(M[y*MW+x]&&X>=0&&Y>=0&&X<w&&Y<h){const k=(Y*w+X)*4;d[k]=29;d[k+1]=200;d[k+2]=110;d[k+3]=110}}}}
   const rings=traceRings(M,MW,MH);let best=null,ba=0;for(const r of rings){const a=area(r);if(a>ba){ba=a;best=r}}
   if(!best)continue;
@@ -1151,21 +1219,26 @@ function processFlat(){
   const grey=(ix,iy)=>{const X=ix+ox,Y=iy+oy;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
   const simp=smoothRing(best,greyOff(grey,cut),p.curve*res,0.15);
   const abs=simp.map(([x,y])=>[(x+ox)/res,(y+oy)/res]);
-  found.push({abs,area:px/res/res,old,looks,refl});
+  found.push({abs,area:px/res/res,old,looks,refl,edge:touch});
  }
  {const oc=F.ovc||(F.ovc=document.createElement('canvas'));oc.width=w;oc.height=h;oc.getContext('2d').putImageData(F.ov,0,0)}
  found.sort((a,b)=>{const ca=a.abs.reduce((s,p)=>s+p[0],0)/a.abs.length,cb=b.abs.reduce((s,p)=>s+p[0],0)/b.abs.length;return ca-cb});
  C.shapes=found.map((f,i)=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const[x,y]of f.abs){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   const cx=(x0+x1)/2,cy=(y0+y1)/2,old=f.old;
-  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:old?old.name:'Tool '+(i+1),on:old?old.on:true,
-   looks:f.looks,refl:f.refl,reflSet:old?old.reflSet:null,clr:old?old.clr:null}});
+  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:old?old.name:'Tool '+(i+1),
+   looks:f.looks,refl:f.refl,reflSet:old?old.reflSet:null,clr:old?old.clr:null,edge:f.edge,on:old?old.on:!f.edge}});
+ C.skipped=skipped;
  renderFound();
 }
 // an outline's clearance: its own, once its slider has been moved, otherwise the default
 const clrOf=s=>s.clr!=null?s.clr:+$('#clr').value;
 function renderFound(){
  $('#foundwrap').hidden=!C.flat;
- $('#found').innerHTML=C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm</div><div class="fopts"><label class="chk"><input type="checkbox" data-refl${s.refl?' checked':''}${$('#shadow').checked?' disabled':''}> Shiny tool</label>${s.looks?`<span class="tag" title="The photo shows a grey halo around this tool${s.reflSet===false?'':', so the outline follows its outer edge'}">Looks reflective</span>`:''}<label class="clrl">Clearance <span data-clrv>${clrOf(s).toFixed(1)} mm</span><input type="range" min="0" max="5" step="0.1" value="${clrOf(s)}" data-clr aria-label="Clearance for outline ${i+1}"></label></div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>';
+ const n=C.skipped||0,edgeN=C.shapes.filter(s=>s.edge).length;
+ const note=n?`<p class="hint edgenote">${n} outline${n===1?'':'s'} touching the edge of the panel ${n===1?'was':'were'} skipped: that's the panel's frame, not a tool. <button class="sm" id="showedge">Show ${n===1?'it':'them'}</button></p>`
+  :C.showEdge?`<p class="hint edgenote">Outlines touching the edge of the panel are shown, unticked. <button class="sm" id="showedge">Hide them</button></p>`:'';
+ $('#found').innerHTML=note+(C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm${s.edge?' · touches the edge':''}</div><div class="fopts"><label class="chk"><input type="checkbox" data-refl${s.refl?' checked':''}${$('#shadow').checked?' disabled':''}> Shiny tool</label>${s.looks?`<span class="tag" title="The photo shows a grey halo around this tool${s.reflSet===false?'':', so the outline follows its outer edge'}">Looks reflective</span>`:''}<label class="clrl">Clearance <span data-clrv>${clrOf(s).toFixed(1)} mm</span><input type="range" min="0" max="5" step="0.1" value="${clrOf(s)}" data-clr aria-label="Clearance for outline ${i+1}"></label></div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>');
+ if(n||C.showEdge)$('#showedge').onclick=()=>{C.showEdge=!C.showEdge;processFlat();drawStage()};
  $('#found').querySelectorAll('.fitem').forEach(el=>{const s=C.shapes[+el.dataset.i];el.querySelector('input[type=checkbox]').onchange=e=>{s.on=e.target.checked;el.classList.toggle('on',s.on);drawStage()};el.querySelector('input[type=text]').oninput=e=>{s.name=e.target.value};
   el.querySelector('[data-refl]').onchange=e=>{s.reflSet=e.target.checked;processFlat();drawStage()};
   el.querySelector('[data-clr]').oninput=e=>{s.clr=+e.target.value;el.querySelector('[data-clrv]').textContent=s.clr.toFixed(1)+' mm';drawStage()};
@@ -1194,7 +1267,14 @@ $('#saveshapes').onclick=async()=>{
  toast(ok+' shape'+(ok===1?'':'s')+' saved to the library'+($('#capfolder').value.trim()?' in '+canonFolder($('#capfolder').value):''));updateCount();renderFolders();
 };
 
-function setView(v){C.view=v;$('#vPhoto').setAttribute('aria-pressed',v==='photo');$('#vFlat').setAttribute('aria-pressed',v==='flat');$('#stagehint').textContent=v==='photo'?'Drag the four handles onto the corners of the glowing or white area itself, not the panel frame, then open the straightened view.':'Tap an outline to tick or untick it. The grid is 10 mm.';drawStage()}
+function setView(v){C.view=v;$('#edittools').hidden=v!=='flat'||!C.flat;$('#vPhoto').setAttribute('aria-pressed',v==='photo');$('#vFlat').setAttribute('aria-pressed',v==='flat');$('#stagehint').textContent=v==='photo'?'Drag the four handles onto the corners of the glowing or white area itself, not the panel frame, then open the straightened view.':'Tap an outline to tick or untick it, or pick Add or Erase and paint over the picture to fix an outline. The grid is 10 mm.';drawStage()}
+/* outline tools on the straightened view: Tick (tap an outline), Add and Erase (paint with the brush) */
+C.tool='pick';C.strokes=[];C.stroke=null;
+function editState(){$('#editundo').disabled=$('#editclear').disabled=!C.strokes.length;cv.style.touchAction=C.view==='flat'&&C.tool!=='pick'?'none':''}
+document.querySelectorAll('#edittools [data-tool]').forEach(b=>b.onclick=()=>{C.tool=b.dataset.tool;document.querySelectorAll('#edittools [data-tool]').forEach(o=>o.setAttribute('aria-pressed',o===b));editState()});
+$('#brush').oninput=()=>{$('#brushv').textContent=(+$('#brush').value)+' mm'};
+$('#editundo').onclick=()=>{C.strokes.pop();editState();if(C.flat){processFlat();drawStage()}};
+$('#editclear').onclick=()=>{C.strokes=[];editState();if(C.flat){processFlat();drawStage()}};
 $('#vPhoto').onclick=()=>setView('photo');
 $('#vFlat').onclick=()=>{if(!C.img)return;warp();setView('flat')};
 
@@ -1224,6 +1304,7 @@ function drawStage(){
  ctx.strokeStyle='rgba(120,120,120,.35)';ctx.lineWidth=0.3;ctx.beginPath();for(let x=10;x<F.W;x+=10){ctx.moveTo(x,0);ctx.lineTo(x,F.H)}for(let y=10;y<F.H;y+=10){ctx.moveTo(0,y);ctx.lineTo(F.W,y)}ctx.stroke();
  const mg=+$('#margin').value;
  ctx.setLineDash([2,2]);ctx.strokeStyle='rgba(224,72,62,.7)';ctx.lineWidth=0.5;ctx.strokeRect(mg,mg,F.W-2*mg,F.H-2*mg);
+ if(F.lit){ctx.beginPath();F.lit.poly.forEach((p,k)=>k?ctx.lineTo(p[0]/F.res,p[1]/F.res):ctx.moveTo(p[0]/F.res,p[1]/F.res));ctx.closePath();ctx.stroke()}
  if(F.plate){ctx.strokeStyle='rgba(60,120,220,.9)';ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.beginPath();F.plate.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke()}
  ctx.setLineDash([]);
  C.shapes.forEach((s,i)=>{ctx.beginPath();s.abs.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
@@ -1232,11 +1313,15 @@ function drawStage(){
   ctx.font=`700 ${14/sc}px Inter,sans-serif`;ctx.fillStyle=s.on?'#0b6b3a':'#e0483e';ctx.textAlign='center';ctx.fillText('#'+(i+1),s.cx,s.cy-s.h/2-4/sc)});
 }
 function stagePt(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/stageScale,(e.clientY-r.top)/stageScale]}
+const strokeDot=(x,y)=>{const s=C.stroke;ctx.beginPath();ctx.arc(x,y,s.r,0,7);ctx.fillStyle=s.mode==='add'?'rgba(29,200,110,.55)':'rgba(224,72,62,.45)';ctx.fill()};
 cv.addEventListener('pointerdown',e=>{if(!C.img)return;const[x,y]=stagePt(e);
+ if(C.view==='flat'&&C.flat&&C.tool!=='pick'){C.stroke={mode:C.tool,r:+$('#brush').value/2,pts:[[x,y]]};cv.setPointerCapture(e.pointerId);strokeDot(x,y);e.preventDefault();return}
  if(C.view==='photo'){let bi=-1,bd=40/stageScale;C.quad.pts.forEach((p,i)=>{const d=Math.hypot(p[0]-x,p[1]-y);if(d<bd){bd=d;bi=i}});if(bi>=0){C.drag=bi;cv.setPointerCapture(e.pointerId);drawStage()}}
  else{for(let i=C.shapes.length-1;i>=0;i--)if(inPoly(x,y,C.shapes[i].abs)){C.shapes[i].on=!C.shapes[i].on;renderFound();drawStage();break}}});
-cv.addEventListener('pointermove',e=>{if(C.drag<0)return;const[x,y]=stagePt(e);C.quad.pts[C.drag]=[Math.max(0,Math.min(C.iw,x)),Math.max(0,Math.min(C.ih,y))];drawStage()});
-const endDrag=()=>{if(C.drag>=0){C.drag=-1;C.quad.auto=true;drawStage()}};
+cv.addEventListener('pointermove',e=>{if(C.stroke){const[x,y]=stagePt(e),p=C.stroke.pts[C.stroke.pts.length-1];if(Math.hypot(x-p[0],y-p[1])>=C.stroke.r/4){C.stroke.pts.push([x,y]);strokeDot(x,y)}return}
+ if(C.drag<0)return;const[x,y]=stagePt(e);C.quad.pts[C.drag]=[Math.max(0,Math.min(C.iw,x)),Math.max(0,Math.min(C.ih,y))];drawStage()});
+const endDrag=()=>{if(C.stroke){C.strokes.push(C.stroke);C.stroke=null;editState();processFlat();drawStage();return}
+ if(C.drag>=0){C.drag=-1;C.quad.auto=true;drawStage()}};
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 new ResizeObserver(()=>{drawStage();drawBoard()}).observe(document.body);
 

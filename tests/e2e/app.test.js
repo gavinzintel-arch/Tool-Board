@@ -65,6 +65,61 @@ test('capture: tools in a photo are traced at their true size', async () => {
   await context.close();
 });
 
+test('capture: the panel frame inside the corners is not traced, and a tool off the edge is skipped until shown', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  // the last tool hangs off the panel's right edge
+  const tools = TOOLS.concat([{ x: 540, y: 250, w: 60, h: 20 }]);
+  await page.setInputFiles('#file', { name: 'frame.png', mimeType: 'image/png', buffer: await makePhoto(page, tools, { frame: 18 }) });
+  await page.waitForFunction(() => window.__tbm.C.flat, null, { timeout: 30000 });
+  // the corner handles on the panel's own corners, so the frame strips lie inside them
+  await page.evaluate(() => { const T = window.__tbm; T.C.quad = { pts: [[260, 110], [1360, 140], [1330, 1110], [230, 1080]], auto: true }; T.warp(); });
+  await page.waitForFunction(() => window.__tbm.C.shapes.length === 3);
+  const found = await page.evaluate(() => window.__tbm.C.shapes.map(s => ({ w: s.w, h: s.h, edge: s.edge })));
+  assert.ok(found.every(s => !s.edge && Math.min(s.w, s.h) > 25), JSON.stringify(found));
+  assert.equal(await page.evaluate(() => window.__tbm.C.skipped), 1);
+  await page.click('#showedge');
+  await page.waitForFunction(() => window.__tbm.C.shapes.length === 4);
+  const edge = await page.evaluate(() => window.__tbm.C.shapes.filter(s => s.edge).map(s => s.on));
+  assert.deepEqual(edge, [false], 'the edge outline is shown unticked');
+  await page.click('#showedge');
+  await page.waitForFunction(() => window.__tbm.C.shapes.length === 3);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('capture: Add and Erase brushes change an outline, and Undo takes a stroke back', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  await page.setInputFiles('#file', { name: 'tools.png', mimeType: 'image/png', buffer: await makePhoto(page, TOOLS) });
+  await page.waitForFunction(() => window.__tbm.C.flat && window.__tbm.C.shapes.length === 3, null, { timeout: 30000 });
+  assert.equal(await page.isVisible('#edittools'), true);
+  const bar = () => page.evaluate(() => { const s = window.__tbm.C.shapes.find(s => Math.abs(s.cx - 200) < 5 && Math.abs(s.cy - 150) < 5); return s && { w: s.w, h: s.h }; });
+  const before = await bar();
+  // paint in mm on the straightened view: the stage is drawn at stageScale px per mm
+  const drag = async (pts) => {
+    const box = await page.locator('#cv').boundingBox(), k = box.width / (await page.evaluate(() => window.__tbm.C.flat.W));
+    await page.mouse.move(box.x + pts[0][0] * k, box.y + pts[0][1] * k); await page.mouse.down();
+    for (const [x, y] of pts.slice(1)) await page.mouse.move(box.x + x * k, box.y + y * k, { steps: 8 });
+    await page.mouse.up();
+  };
+  // Add: a 6 mm brush down past the bar's bottom edge (y 170) makes it taller
+  await page.click('#edittools [data-tool=add]');
+  await page.fill('#brush', '6');
+  await drag([[200, 160], [200, 180]]);
+  await page.waitForFunction(h => { const s = window.__tbm.C.shapes.find(s => Math.abs(s.cx - 200) < 5); return s && s.h > h + 5; }, before.h);
+  // Erase: the bar's right end (x 280 to 300) goes, so it gets shorter
+  await page.click('#edittools [data-tool=erase]');
+  await page.fill('#brush', '15');
+  await drag([[290, 120], [290, 180]]);
+  await page.waitForFunction(w => window.__tbm.C.shapes.some(s => Math.abs(s.cy - 150) < 8 && s.w < w - 10), before.w);
+  await page.click('#editundo');
+  await page.waitForFunction(w => window.__tbm.C.shapes.some(s => Math.abs(s.cy - 150) < 8 && Math.abs(s.w - w) < 1.5), before.w);
+  await page.click('#editclear');
+  await page.waitForFunction(h => window.__tbm.C.shapes.some(s => Math.abs(s.cy - 150) < 3 && Math.abs(s.h - h) < 1), before.h);
+  assert.equal(await page.isDisabled('#editundo'), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('capture: a shiny tool is spotted and traced at its outer edge, with its own clearance', async () => {
   const { page, errors, context } = await open(browser, url + '/app/index.html');
   // a polished bar 200 × 30 mm whose sides show as a 2 mm grey halo, beside a matte one

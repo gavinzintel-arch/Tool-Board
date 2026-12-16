@@ -46,6 +46,9 @@ button:disabled{opacity:.4;cursor:default}
 .fitem.on{border-color:var(--ink);box-shadow:inset 4px 0 0 var(--mint)}
 .fitem input[type=checkbox]{width:22px;height:22px;margin:10px 0 0}
 .fitem .meta{font-size:13px;color:var(--mute)}
+.edittools{margin-top:-4px}
+.edittools .brushl{margin:0}
+.edittools input[type=range]{flex:0 1 160px}
 .fopts{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:6px}
 .fopts .chk{display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-size:14px}
 .fopts .chk input[type=checkbox]{margin:0;width:18px;height:18px}
