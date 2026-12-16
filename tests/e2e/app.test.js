@@ -65,6 +65,28 @@ test('capture: tools in a photo are traced at their true size', async () => {
   await context.close();
 });
 
+test('capture: the panel frame inside the corners is not traced, and a tool off the edge is skipped until shown', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  // the last tool hangs off the panel's right edge
+  const tools = TOOLS.concat([{ x: 540, y: 250, w: 60, h: 20 }]);
+  await page.setInputFiles('#file', { name: 'frame.png', mimeType: 'image/png', buffer: await makePhoto(page, tools, { frame: 18 }) });
+  await page.waitForFunction(() => window.__tbm.C.flat, null, { timeout: 30000 });
+  // the corner handles on the panel's own corners, so the frame strips lie inside them
+  await page.evaluate(() => { const T = window.__tbm; T.C.quad = { pts: [[260, 110], [1360, 140], [1330, 1110], [230, 1080]], auto: true }; T.warp(); });
+  await page.waitForFunction(() => window.__tbm.C.shapes.length === 3);
+  const found = await page.evaluate(() => window.__tbm.C.shapes.map(s => ({ w: s.w, h: s.h, edge: s.edge })));
+  assert.ok(found.every(s => !s.edge && Math.min(s.w, s.h) > 25), JSON.stringify(found));
+  assert.equal(await page.evaluate(() => window.__tbm.C.skipped), 1);
+  await page.click('#showedge');
+  await page.waitForFunction(() => window.__tbm.C.shapes.length === 4);
+  const edge = await page.evaluate(() => window.__tbm.C.shapes.filter(s => s.edge).map(s => s.on));
+  assert.deepEqual(edge, [false], 'the edge outline is shown unticked');
+  await page.click('#showedge');
+  await page.waitForFunction(() => window.__tbm.C.shapes.length === 3);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('capture: a shiny tool is spotted and traced at its outer edge, with its own clearance', async () => {
   const { page, errors, context } = await open(browser, url + '/app/index.html');
   // a polished bar 200 × 30 mm whose sides show as a 2 mm grey halo, beside a matte one

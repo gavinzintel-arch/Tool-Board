@@ -1030,7 +1030,7 @@ $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
 function openPhoto(){
  const R=C.raw,prof=currentCam(),L=lensFor(prof,R.w,R.h);let data=R.ctx.getImageData(0,0,R.w,R.h).data,img=R.canvas;C.lens=null;
  if(L){data=undistortRGBA(data,R.w,R.h,L);const c=document.createElement('canvas');c.width=R.w;c.height=R.h;const id=new ImageData(R.w,R.h);id.data.set(data);c.getContext('2d').putImageData(id,0,0);img=c;C.lens={prof,L}}
- C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];
+ C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];C.showEdge=false;
  $('#stageempty').hidden=true;$('#autocorners').disabled=false;
  C.quad=findCorners();detectPlate();setView('photo');renderLensStat();
  if(C.quad.auto||C.plate){warp();setView('flat')}
@@ -1112,25 +1112,52 @@ function warp(){
  const img=new ImageData(ow,oh);for(let i=0;i<g.length;i++){img.data[i*4]=img.data[i*4+1]=img.data[i*4+2]=g[i];img.data[i*4+3]=255}
  const fc=document.createElement('canvas');fc.width=ow;fc.height=oh;fc.getContext('2d').putImageData(img,0,0);
  const firstTime=!C.flat;
- C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H,plate:fr.plate};
+ C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H,plate:fr.plate,lit:litArea(n,ow,oh)};
  if(firstTime||!S.prefs.manualThr){$('#thr').value=auto.toFixed(2)}
  labels();processFlat();drawStage();
+}
+/* The lit panel (or the paper) in the straightened view, so the panel's frame and the table around it are never
+   traced as tools, even where the corner handles take in some of the frame or its edges don't come out straight.
+   The panel is the biggest bright area; its convex hull also takes in the tools lying on it. Returns
+   {in: 1 inside, per pixel; poly: the hull in pixels}, or null when no clear bright area is found. */
+const LIT_CUT=0.85;
+function litArea(n,w,h){
+ const lab=new Uint8Array(w*h),q=new Int32Array(w*h);let best=null;
+ for(let i=0;i<w*h;i++){if(lab[i]||n[i]<LIT_CUT)continue;let qh=0,qt=0;q[qt++]=i;lab[i]=1;
+  while(qh<qt){const k=q[qh++],x=k%w;for(const nb of[x>0?k-1:-1,x<w-1?k+1:-1,k>=w?k-w:-1,k+w<w*h?k+w:-1])if(nb>=0&&!lab[nb]&&n[nb]>=LIT_CUT){lab[nb]=1;q[qt++]=nb}}
+  if(!best||qt>best.n)best={n:qt,px:q.slice(0,qt)}}
+ if(!best||best.n<w*h*0.3)return null;
+ // hull from each row's leftmost and rightmost pixel of the area
+ const lo=new Int32Array(h).fill(w),hi=new Int32Array(h).fill(-1);
+ for(const k of best.px){const x=k%w,y=(k/w)|0;if(x<lo[y])lo[y]=x;if(x>hi[y])hi[y]=x}
+ const pts=[];for(let y=0;y<h;y++)if(hi[y]>=0)pts.push([lo[y],y],[lo[y],y+1],[hi[y]+1,y],[hi[y]+1,y+1]);
+ const poly=hullOf(pts);if(poly.length<3)return null;
+ const inside=new Uint8Array(w*h);
+ for(let y=0;y<h;y++){const Y=y+.5,xs=[];for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];if((a[1]<=Y)!==(b[1]<=Y))xs.push(a[0]+(Y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}
+  xs.sort((a,b)=>a-b);for(let j=0;j+1<xs.length;j+=2)for(let x=Math.max(0,Math.ceil(xs[j]-.5));x<Math.min(w,Math.ceil(xs[j+1]-.5));x++)inside[y*w+x]=1}
+ return{in:inside,poly};
 }
 function processFlat(){
  const F=C.flat,p=params(),{w,h,res,n}=F;
  const dark=new Uint8Array(w*h),mg=Math.round(p.margin*res),blk=new Uint8Array(w*h).fill(1),shadow=$('#shadow').checked;
- for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++){dark[y*w+x]=n[y*w+x]<p.thr?1:0;blk[y*w+x]=0}
+ // what is traced: inside the lit area and at least "Ignore border" in from its edge and the view's edge
+ const edge=new Uint8Array(w*h).fill(1);for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++)edge[y*w+x]=F.lit&&!F.lit.in[y*w+x]?1:0;
+ if(F.lit&&mg>0){const b=boxMean(edge,w,h,mg);for(let i=0;i<edge.length;i++)edge[i]=b[i]>0?1:0}
+ for(let i=0;i<w*h;i++)if(!edge[i]){dark[i]=n[i]<p.thr?1:0;blk[i]=0}
  if(F.plate){const pl=F.plate,xs=pl.map(q=>q[0]*res),ys=pl.map(q=>q[1]*res);// the plate itself is not a tool
   for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(h,Math.ceil(Math.max(...ys)));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(w,Math.ceil(Math.max(...xs)));x++)if(inPoly((x+.5)/res,(y+.5)/res,pl))dark[y*w+x]=0,blk[y*w+x]=1}
  const sr=Math.round(p.smooth*res);
- if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5?1:0}
+ if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5&&!blk[i]?1:0}
  {const ov=new ImageData(w,h),d=ov.data,top=shadow?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
   F.ov=ov}
- const prev=C.shapes,lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0;
- for(let i=0;i<w*h;i++){if(!dark[i]||lab[i])continue;id++;let qh=0,qt=0,x0=w,x1=0,y0=h,y1=0;q[qt++]=i;lab[i]=id;
+ const prev=C.shapes,lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0,skipped=0;
+ for(let i=0;i<w*h;i++){if(!dark[i]||lab[i])continue;id++;let qh=0,qt=0,x0=w,x1=0,y0=h,y1=0,touch=false;q[qt++]=i;lab[i]=id;
   while(qh<qt){const k=q[qh++],x=k%w,y=(k/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+   if(!touch&&(x===0||y===0||x===w-1||y===h-1||edge[k-1]||edge[k+1]||edge[k-w]||edge[k+w]))touch=true;
    if(x>0&&dark[k-1]&&!lab[k-1]){lab[k-1]=id;q[qt++]=k-1}if(x<w-1&&dark[k+1]&&!lab[k+1]){lab[k+1]=id;q[qt++]=k+1}if(y>0&&dark[k-w]&&!lab[k-w]){lab[k-w]=id;q[qt++]=k-w}if(y<h-1&&dark[k+w]&&!lab[k+w]){lab[k+w]=id;q[qt++]=k+w}}
   if(qt<minPx)continue;
+  // touching the border: the panel's frame or something hanging off the panel, not a tool lying on it
+  if(touch&&!C.showEdge){skipped++;continue}
   const bw=x1-x0+3,bh=y1-y0+3,m=new Uint8Array(bw*bh);
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(lab[y*w+x]===id)m[(y-y0+1)*bw+(x-x0+1)]=1;
   // fill holes: flood outside from the border
@@ -1151,21 +1178,26 @@ function processFlat(){
   const grey=(ix,iy)=>{const X=ix+ox,Y=iy+oy;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
   const simp=smoothRing(best,greyOff(grey,cut),p.curve*res,0.15);
   const abs=simp.map(([x,y])=>[(x+ox)/res,(y+oy)/res]);
-  found.push({abs,area:px/res/res,old,looks,refl});
+  found.push({abs,area:px/res/res,old,looks,refl,edge:touch});
  }
  {const oc=F.ovc||(F.ovc=document.createElement('canvas'));oc.width=w;oc.height=h;oc.getContext('2d').putImageData(F.ov,0,0)}
  found.sort((a,b)=>{const ca=a.abs.reduce((s,p)=>s+p[0],0)/a.abs.length,cb=b.abs.reduce((s,p)=>s+p[0],0)/b.abs.length;return ca-cb});
  C.shapes=found.map((f,i)=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const[x,y]of f.abs){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   const cx=(x0+x1)/2,cy=(y0+y1)/2,old=f.old;
-  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:old?old.name:'Tool '+(i+1),on:old?old.on:true,
-   looks:f.looks,refl:f.refl,reflSet:old?old.reflSet:null,clr:old?old.clr:null}});
+  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:old?old.name:'Tool '+(i+1),
+   looks:f.looks,refl:f.refl,reflSet:old?old.reflSet:null,clr:old?old.clr:null,edge:f.edge,on:old?old.on:!f.edge}});
+ C.skipped=skipped;
  renderFound();
 }
 // an outline's clearance: its own, once its slider has been moved, otherwise the default
 const clrOf=s=>s.clr!=null?s.clr:+$('#clr').value;
 function renderFound(){
  $('#foundwrap').hidden=!C.flat;
- $('#found').innerHTML=C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm</div><div class="fopts"><label class="chk"><input type="checkbox" data-refl${s.refl?' checked':''}${$('#shadow').checked?' disabled':''}> Shiny tool</label>${s.looks?`<span class="tag" title="The photo shows a grey halo around this tool${s.reflSet===false?'':', so the outline follows its outer edge'}">Looks reflective</span>`:''}<label class="clrl">Clearance <span data-clrv>${clrOf(s).toFixed(1)} mm</span><input type="range" min="0" max="5" step="0.1" value="${clrOf(s)}" data-clr aria-label="Clearance for outline ${i+1}"></label></div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>';
+ const n=C.skipped||0,edgeN=C.shapes.filter(s=>s.edge).length;
+ const note=n?`<p class="hint edgenote">${n} outline${n===1?'':'s'} touching the edge of the panel ${n===1?'was':'were'} skipped: that's the panel's frame, not a tool. <button class="sm" id="showedge">Show ${n===1?'it':'them'}</button></p>`
+  :C.showEdge?`<p class="hint edgenote">Outlines touching the edge of the panel are shown, unticked. <button class="sm" id="showedge">Hide them</button></p>`:'';
+ $('#found').innerHTML=note+(C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm${s.edge?' · touches the edge':''}</div><div class="fopts"><label class="chk"><input type="checkbox" data-refl${s.refl?' checked':''}${$('#shadow').checked?' disabled':''}> Shiny tool</label>${s.looks?`<span class="tag" title="The photo shows a grey halo around this tool${s.reflSet===false?'':', so the outline follows its outer edge'}">Looks reflective</span>`:''}<label class="clrl">Clearance <span data-clrv>${clrOf(s).toFixed(1)} mm</span><input type="range" min="0" max="5" step="0.1" value="${clrOf(s)}" data-clr aria-label="Clearance for outline ${i+1}"></label></div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>');
+ if(n||C.showEdge)$('#showedge').onclick=()=>{C.showEdge=!C.showEdge;processFlat();drawStage()};
  $('#found').querySelectorAll('.fitem').forEach(el=>{const s=C.shapes[+el.dataset.i];el.querySelector('input[type=checkbox]').onchange=e=>{s.on=e.target.checked;el.classList.toggle('on',s.on);drawStage()};el.querySelector('input[type=text]').oninput=e=>{s.name=e.target.value};
   el.querySelector('[data-refl]').onchange=e=>{s.reflSet=e.target.checked;processFlat();drawStage()};
   el.querySelector('[data-clr]').oninput=e=>{s.clr=+e.target.value;el.querySelector('[data-clrv]').textContent=s.clr.toFixed(1)+' mm';drawStage()};
@@ -1224,6 +1256,7 @@ function drawStage(){
  ctx.strokeStyle='rgba(120,120,120,.35)';ctx.lineWidth=0.3;ctx.beginPath();for(let x=10;x<F.W;x+=10){ctx.moveTo(x,0);ctx.lineTo(x,F.H)}for(let y=10;y<F.H;y+=10){ctx.moveTo(0,y);ctx.lineTo(F.W,y)}ctx.stroke();
  const mg=+$('#margin').value;
  ctx.setLineDash([2,2]);ctx.strokeStyle='rgba(224,72,62,.7)';ctx.lineWidth=0.5;ctx.strokeRect(mg,mg,F.W-2*mg,F.H-2*mg);
+ if(F.lit){ctx.beginPath();F.lit.poly.forEach((p,k)=>k?ctx.lineTo(p[0]/F.res,p[1]/F.res):ctx.moveTo(p[0]/F.res,p[1]/F.res));ctx.closePath();ctx.stroke()}
  if(F.plate){ctx.strokeStyle='rgba(60,120,220,.9)';ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.beginPath();F.plate.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke()}
  ctx.setLineDash([]);
  C.shapes.forEach((s,i)=>{ctx.beginPath();s.abs.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
