@@ -64,6 +64,12 @@ button:disabled{opacity:.4;cursor:default}
 .fitem.on{border-color:var(--ink);box-shadow:inset 4px 0 0 var(--mint)}
 .fitem input[type=checkbox]{width:22px;height:22px;margin:10px 0 0}
 .fitem .meta{font-size:13px;color:var(--mute)}
+.fopts{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:6px}
+.fopts .chk{display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-size:14px}
+.fopts .chk input[type=checkbox]{margin:0;width:18px;height:18px}
+.fopts .clrl{flex:1 1 180px;margin:0;font-size:13px}
+.fopts .clrl input{width:100%}
+.tag{display:inline-block;padding:1px 7px;border-radius:999px;background:var(--mint);color:#0b3d22;font-size:12px;font-weight:600}
 .lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 .lcard{background:var(--panel);border-radius:12px;padding:10px;display:grid;gap:6px}
 .lcard svg{width:100%;height:120px;background:var(--bg);border-radius:8px}
@@ -225,7 +231,8 @@ code{overflow-wrap:anywhere}
    <div class="stage" id="stage"><canvas id="cv"></canvas><div class="empty" id="stageempty">Choose a photo of tools on the light panel or on paper to start.</div></div>
    <div id="foundwrap" hidden>
     <div class="stagebar" style="margin-top:14px"><h2 style="margin:0;flex:1">Found outlines</h2><input type="text" id="capfolder" list="folderlist" placeholder="Folder (optional)" aria-label="Save into folder" style="max-width:220px"><button class="pri" id="saveshapes">Save checked to library</button></div>
-    <p class="hint" style="margin-top:0">Tap an outline in the picture to tick or untick it. The library keeps the exact traced outline; clearance is applied when you place it on a board.</p>
+    <p class="hint" style="margin-top:0">Tap an outline in the picture to tick or untick it. The library keeps the exact traced outline; clearance is applied when you place it on a board. Each outline has its own clearance slider, which starts at the default.</p>
+    <p class="hint" style="margin-top:0"><b>Shiny tools:</b> a polished tool mirrors the panel along its sides, so its edge shows as a grey halo and the outline would land inside the real edge. Tick <b>Shiny tool</b> to trace the outer edge of the halo instead. Tools that look reflective are ticked for you and marked <i>Looks reflective</i>; untick it if the guess is wrong.</p>
     <div class="found" id="found"></div>
    </div>
   </div>
@@ -558,6 +565,46 @@ function smoothPath(pts,sig,closed){const n=pts.length;if(!(sig>0)||n<(closed?5:
 // a traced ring (pixel corners) to a smooth, simplified outline in pixels: subpixel points, resampled every ½ px,
 // smoothed with sig (pixels), then simplified to within tol pixels
 function smoothRing(ring,off,sig,tol){const p=resamplePath(crackPoints(ring,off),0.5,true);return rdpRing(smoothPath(p,sig/0.5,true),tol)}
+/* ---------- shiny (reflective) tools ----------
+ A polished tool on the light panel mirrors the panel along its rounded sides. In the photo its edge then
+ shows as a grey band (a halo) around the dark core, and highlights show as bright streaks inside it.
+ The normal cut-off puts the outline on the dark core, inside the halo, so the pocket comes out too small.
+ haloTrace grows the tool outward from its core through the halo, up to HALO_MAX mm, so the outline
+ lands where the halo meets the panel, and fills the streaks. It also measures how wide the halo is and
+ how much of the tool is streaked, which is how a tool is guessed to be shiny. */
+const HALO_CUT=0.9,   // brightness (panel = 1) below which a pixel next to the tool still counts as tool
+ HALO_MAX=4,          // mm the outline may grow past the dark core
+ HALO_LOOKS=0.6,      // mean halo width (mm) above which a tool looks shiny
+ HALO_STREAKS=0.03;   // share of the tool that is streaked; with a halo of half HALO_LOOKS, also looks shiny
+/* n: brightness, normalised to the panel (w × h). core: the tool's mask (1 = tool, holes filled), bw × bh,
+   whose top-left pixel is at ox,oy in n. blocked(k): true for pixels of n that must not be grown into
+   (other tools, the border, the calibration plate). thr: the darkness cut-off. res: pixels per mm.
+   Returns the grown mask in a bigger box (mask, bw, bh, ox, oy), its pixel count, the cut-off for tracing
+   its edge, the mean halo width in mm, the streaked share, and looks (whether it looks shiny). */
+function haloTrace(n,w,h,core,cw,ch,cox,coy,thr,res,blocked){
+ const cut=Math.max(thr,HALO_CUT),G=Math.ceil(HALO_MAX*res),bw=cw+2*G,bh=ch+2*G,ox=cox-G,oy=coy-G;
+ const m=new Uint8Array(bw*bh),dist=new Int32Array(bw*bh).fill(-1),q=new Int32Array(bw*bh);let qt=0,coreA=0,perim=0,streak=0,inner=0;
+ const nAt=k=>{const X=k%bw+ox,Y=((k/bw)|0)+oy;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
+ for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){if(!core[y*cw+x])continue;const k=(y+G)*bw+x+G;m[k]=1;dist[k]=0;q[qt++]=k;coreA++;
+  const edge=!(x>0&&core[y*cw+x-1]&&x<cw-1&&core[y*cw+x+1]&&y>0&&core[(y-1)*cw+x]&&y<ch-1&&core[(y+1)*cw+x]);
+  if(edge)perim++;else{inner++;const v=nAt(k);if(v>=thr&&v<cut)streak++}}
+ // grow outward, a pixel ring at a time, through pixels darker than the halo cut-off
+ let qh=0;
+ while(qh<qt){const k=q[qh++],d=dist[k];if(d>=G)continue;const x=k%bw,y=(k/bw)|0;
+  for(const nb of[x>0?k-1:-1,x<bw-1?k+1:-1,y>0?k-bw:-1,y<bh-1?k+bw:-1]){if(nb<0||dist[nb]>=0)continue;
+   const X=nb%bw+ox,Y=((nb/bw)|0)+oy;if(X<0||Y<0||X>=w||Y>=h)continue;const K=Y*w+X;
+   if(n[K]>=cut||blocked(K)){dist[nb]=-2;continue}
+   dist[nb]=d+1;m[nb]=1;q[qt++]=nb}}
+ const grown=qt;
+ // fill what the halo now closes in: streaks that reached the edge and any other gaps
+ const out=new Uint8Array(bw*bh);let a=0,b=0;
+ for(let x=0;x<bw;x++)for(const y of[0,bh-1]){const k=y*bw+x;if(!m[k]&&!out[k]){out[k]=1;q[b++]=k}}
+ for(let y=0;y<bh;y++)for(const x of[0,bw-1]){const k=y*bw+x;if(!m[k]&&!out[k]){out[k]=1;q[b++]=k}}
+ while(a<b){const k=q[a++],x=k%bw,y=(k/bw)|0;for(const nb of[x>0?k-1:-1,x<bw-1?k+1:-1,y>0?k-bw:-1,y<bh-1?k+bw:-1])if(nb>=0&&!out[nb]&&!m[nb]){out[nb]=1;q[b++]=nb}}
+ let px=0;for(let k=0;k<m.length;k++){m[k]=out[k]?0:1;px+=m[k]}
+ const haloW=perim?(grown-coreA)/perim/res:0,streaks=inner?streak/inner:0;
+ return{mask:m,bw,bh,ox,oy,px,cut,haloW,streaks,looks:haloW>=HALO_LOOKS||(haloW>=HALO_LOOKS/2&&streaks>=HALO_STREAKS)};
+}
 /* ---------- storage ---------- */
 const S={mode:'local',db:null,uid:null,shapes:[],boards:[],prefs:{}};
 const LS={get(k,d){try{const v=localStorage.getItem('tbm.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('tbm.'+k,JSON.stringify(v))}catch(e){}}};
@@ -973,7 +1020,7 @@ let procT;const reprocess=()=>{labels();clearTimeout(procT);procT=setTimeout(()=
 for(const id of['thr','smooth','curve','margin','minarea'])$('#'+id).oninput=reprocess;
 $('#thr').addEventListener('change',()=>{S.prefs.manualThr=true});
 $('#autothr').addEventListener('click',()=>{S.prefs.manualThr=false});
-$('#clr').oninput=()=>{labels();drawStage();S.prefs.clr=+$('#clr').value;savePrefs()};
+$('#clr').oninput=()=>{labels();if(C.shapes.some(s=>s.clr==null))renderFound();drawStage();S.prefs.clr=+$('#clr').value;savePrefs()};
 $('#dep').onchange=()=>{S.prefs.dep=+$('#dep').value;savePrefs()};
 $('#autothr').onclick=()=>{if(C.flat){$('#thr').value=($('#shadow').checked?C.flat.auto3:C.flat.auto2).toFixed(2);reprocess()}};
 $('#shadow').onchange=()=>{shadowSet=true;if(C.flat){$('#thr').value=($('#shadow').checked?C.flat.auto3:C.flat.auto2).toFixed(2);reprocess()}};
@@ -1079,15 +1126,15 @@ function warp(){
 }
 function processFlat(){
  const F=C.flat,p=params(),{w,h,res,n}=F;
- const dark=new Uint8Array(w*h),mg=Math.round(p.margin*res);
- for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++)dark[y*w+x]=n[y*w+x]<p.thr?1:0;
+ const dark=new Uint8Array(w*h),mg=Math.round(p.margin*res),blk=new Uint8Array(w*h).fill(1),shadow=$('#shadow').checked;
+ for(let y=mg;y<h-mg;y++)for(let x=mg;x<w-mg;x++){dark[y*w+x]=n[y*w+x]<p.thr?1:0;blk[y*w+x]=0}
  if(F.plate){const pl=F.plate,xs=pl.map(q=>q[0]*res),ys=pl.map(q=>q[1]*res);// the plate itself is not a tool
-  for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(h,Math.ceil(Math.max(...ys)));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(w,Math.ceil(Math.max(...xs)));x++)if(inPoly((x+.5)/res,(y+.5)/res,pl))dark[y*w+x]=0}
+  for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(h,Math.ceil(Math.max(...ys)));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(w,Math.ceil(Math.max(...xs)));x++)if(inPoly((x+.5)/res,(y+.5)/res,pl))dark[y*w+x]=0,blk[y*w+x]=1}
  const sr=Math.round(p.smooth*res);
  if(sr>0){const b=boxMean(dark,w,h,sr);for(let i=0;i<dark.length;i++)dark[i]=b[i]>0.5?1:0}
- {const ov=new ImageData(w,h),d=ov.data,top=$('#shadow').checked?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
-  const oc=F.ovc||(F.ovc=document.createElement('canvas'));oc.width=w;oc.height=h;oc.getContext('2d').putImageData(ov,0,0)}
- const lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0;
+ {const ov=new ImageData(w,h),d=ov.data,top=shadow?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
+  F.ov=ov}
+ const prev=C.shapes,lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0;
  for(let i=0;i<w*h;i++){if(!dark[i]||lab[i])continue;id++;let qh=0,qt=0,x0=w,x1=0,y0=h,y1=0;q[qt++]=i;lab[i]=id;
   while(qh<qt){const k=q[qh++],x=k%w,y=(k/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
    if(x>0&&dark[k-1]&&!lab[k-1]){lab[k-1]=id;q[qt++]=k-1}if(x<w-1&&dark[k+1]&&!lab[k+1]){lab[k+1]=id;q[qt++]=k+1}if(y>0&&dark[k-w]&&!lab[k-w]){lab[k-w]=id;q[qt++]=k-w}if(y<h-1&&dark[k+w]&&!lab[k+w]){lab[k+w]=id;q[qt++]=k+w}}
@@ -1098,25 +1145,38 @@ function processFlat(){
   const out=new Uint8Array(bw*bh);let qh2=0,qt2=0;out[0]=1;q[qt2++]=0;
   while(qh2<qt2){const k=q[qh2++],x=k%bw,y=(k/bw)|0;for(const nb of[x>0?k-1:-1,x<bw-1?k+1:-1,y>0?k-bw:-1,y<bh-1?k+bw:-1])if(nb>=0&&!out[nb]&&!m[nb]){out[nb]=1;q[qt2++]=nb}}
   for(let k=0;k<m.length;k++)m[k]=out[k]?0:1;
-  const rings=traceRings(m,bw,bh);let best=null,ba=0;for(const r of rings){const a=area(r);if(a>ba){ba=a;best=r}}
+  // shiny tools: trace the outer edge of the grey halo instead of the dark core (see reflective.js).
+  // Each outline keeps its own setting: guessed from the photo, unless it was ticked or unticked by hand.
+  const ccx=(x0+x1+1)/2/res,ccy=(y0+y1+1)/2/res,old=prev.find(o=>Math.hypot(o.cx-ccx,o.cy-ccy)<5);
+  let M=m,MW=bw,MH=bh,ox=x0-1,oy=y0-1,cut=p.thr,px=qt,looks=false,refl=false;
+  if(!shadow){const r=haloTrace(n,w,h,m,bw,bh,ox,oy,p.thr,res,k=>blk[k]||(dark[k]&&lab[k]!==id));looks=r.looks;
+   refl=old&&old.reflSet!=null?old.reflSet:looks;
+   if(refl){M=r.mask;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;cut=r.cut;px=r.px;const d=F.ov.data;
+    for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const X=x+ox,Y=y+oy;if(M[y*MW+x]&&X>=0&&Y>=0&&X<w&&Y<h){const k=(Y*w+X)*4;d[k]=29;d[k+1]=200;d[k+2]=110;d[k+3]=110}}}}
+  const rings=traceRings(M,MW,MH);let best=null,ba=0;for(const r of rings){const a=area(r);if(a>ba){ba=a;best=r}}
   if(!best)continue;
   // subpixel outline from the grey image, then smoothed by "Outline smoothness" without shrinking or growing it
-  const grey=(ix,iy)=>{const X=ix+x0-1,Y=iy+y0-1;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
-  const simp=smoothRing(best,greyOff(grey,p.thr),p.curve*res,0.15);
-  const abs=simp.map(([x,y])=>[(x+x0-1)/res,(y+y0-1)/res]);
-  found.push({abs,area:qt/res/res});
+  const grey=(ix,iy)=>{const X=ix+ox,Y=iy+oy;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
+  const simp=smoothRing(best,greyOff(grey,cut),p.curve*res,0.15);
+  const abs=simp.map(([x,y])=>[(x+ox)/res,(y+oy)/res]);
+  found.push({abs,area:px/res/res,old,looks,refl});
  }
+ {const oc=F.ovc||(F.ovc=document.createElement('canvas'));oc.width=w;oc.height=h;oc.getContext('2d').putImageData(F.ov,0,0)}
  found.sort((a,b)=>{const ca=a.abs.reduce((s,p)=>s+p[0],0)/a.abs.length,cb=b.abs.reduce((s,p)=>s+p[0],0)/b.abs.length;return ca-cb});
- const prev=C.shapes;
  C.shapes=found.map((f,i)=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const[x,y]of f.abs){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
-  const cx=(x0+x1)/2,cy=(y0+y1)/2;const old=prev.find(o=>Math.hypot(o.cx-cx,o.cy-cy)<5);
-  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:old?old.name:'Tool '+(i+1),on:old?old.on:true}});
+  const cx=(x0+x1)/2,cy=(y0+y1)/2,old=f.old;
+  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:old?old.name:'Tool '+(i+1),on:old?old.on:true,
+   looks:f.looks,refl:f.refl,reflSet:old?old.reflSet:null,clr:old?old.clr:null}});
  renderFound();
 }
+// an outline's clearance: its own, once its slider has been moved, otherwise the default
+const clrOf=s=>s.clr!=null?s.clr:+$('#clr').value;
 function renderFound(){
  $('#foundwrap').hidden=!C.flat;
- $('#found').innerHTML=C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm</div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>';
+ $('#found').innerHTML=C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm</div><div class="fopts"><label class="chk"><input type="checkbox" data-refl${s.refl?' checked':''}${$('#shadow').checked?' disabled':''}> Shiny tool</label>${s.looks?`<span class="tag" title="The photo shows a grey halo around this tool${s.reflSet===false?'':', so the outline follows its outer edge'}">Looks reflective</span>`:''}<label class="clrl">Clearance <span data-clrv>${clrOf(s).toFixed(1)} mm</span><input type="range" min="0" max="5" step="0.1" value="${clrOf(s)}" data-clr aria-label="Clearance for outline ${i+1}"></label></div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>';
  $('#found').querySelectorAll('.fitem').forEach(el=>{const s=C.shapes[+el.dataset.i];el.querySelector('input[type=checkbox]').onchange=e=>{s.on=e.target.checked;el.classList.toggle('on',s.on);drawStage()};el.querySelector('input[type=text]').oninput=e=>{s.name=e.target.value};
+  el.querySelector('[data-refl]').onchange=e=>{s.reflSet=e.target.checked;processFlat();drawStage()};
+  el.querySelector('[data-clr]').oninput=e=>{s.clr=+e.target.value;el.querySelector('[data-clrv]').textContent=s.clr.toFixed(1)+' mm';drawStage()};
   el.querySelector('[data-calbtn]').onclick=()=>{const real=+el.querySelector('[data-cal]').value,meas=feret(s.abs);if(C.flat.plate){toast('The calibration plate sets the scale in this photo. Untick "Use the plate" to calibrate the corners instead');return}if(!(real>0)||!(meas>0)){toast('Type the tool\'s real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; check the corners and background size first');return}
    const k=$('#preset').value;S.prefs.cal={...(S.prefs.cal||{}),[k]:calFactor()*f};savePrefs();warp();renderCal();toast(`Scale corrected by ${((f-1)*100).toFixed(2)}% and saved for this background`)}});
 }
@@ -1135,7 +1195,7 @@ $('#saveshapes').onclick=async()=>{
  const sel=C.shapes.filter(s=>s.on);if(!sel.length){toast('Tick at least one outline');return}
  const p=params();let ok=0;
  for(const s of sel){const pts=s.abs.map(([x,y])=>[r2(x-s.cx),r2(y-s.cy)]);
-  const shp={id:'s'+uid(),name:s.name.trim()||'Tool',folder:canonFolder($('#capfolder').value),pts,w:r2(s.w),h:r2(s.h),area:r2(s.area),clr:p.clr,depth:p.dep,created:Date.now(),bg:{w:r2(C.flat.W),h:r2(C.flat.H),preset:$('#preset').value}};
+  const shp={id:'s'+uid(),name:s.name.trim()||'Tool',folder:canonFolder($('#capfolder').value),pts,w:r2(s.w),h:r2(s.h),area:r2(s.area),clr:clrOf(s),refl:!!s.refl,depth:p.dep,created:Date.now(),bg:{w:r2(C.flat.W),h:r2(C.flat.H),preset:$('#preset').value}};
   if(C.lens)shp.camera=C.lens.prof.name;
   if(S.mode==='disk'){try{const ph=toolPhoto(s);if(ph)shp.photo=await DESK.savePhoto(shp.id,shp.name,ph)}catch(e){console.warn(e)}}
   S.shapes.push(shp);if(await saveShape(shp))ok++}
@@ -1170,12 +1230,12 @@ function drawStage(){
  ctx.setTransform(dpr*sc/F.res,0,0,dpr*sc/F.res,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(F.canvas,0,0);if(F.ovc)ctx.drawImage(F.ovc,0,0);
  ctx.setTransform(dpr*sc,0,0,dpr*sc,0,0);
  ctx.strokeStyle='rgba(120,120,120,.35)';ctx.lineWidth=0.3;ctx.beginPath();for(let x=10;x<F.W;x+=10){ctx.moveTo(x,0);ctx.lineTo(x,F.H)}for(let y=10;y<F.H;y+=10){ctx.moveTo(0,y);ctx.lineTo(F.W,y)}ctx.stroke();
- const clr=+$('#clr').value,mg=+$('#margin').value;
+ const mg=+$('#margin').value;
  ctx.setLineDash([2,2]);ctx.strokeStyle='rgba(224,72,62,.7)';ctx.lineWidth=0.5;ctx.strokeRect(mg,mg,F.W-2*mg,F.H-2*mg);
  if(F.plate){ctx.strokeStyle='rgba(60,120,220,.9)';ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.beginPath();F.plate.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke()}
  ctx.setLineDash([]);
  C.shapes.forEach((s,i)=>{ctx.beginPath();s.abs.forEach((p,k)=>k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
-  if(s.on){ctx.lineJoin='round';ctx.lineWidth=clr*2;ctx.strokeStyle='rgba(184,245,208,.55)';if(clr>0)ctx.stroke();ctx.fillStyle='rgba(184,245,208,.25)';ctx.fill()}
+  const clr=clrOf(s);if(s.on){ctx.lineJoin='round';ctx.lineWidth=clr*2;ctx.strokeStyle='rgba(184,245,208,.55)';if(clr>0)ctx.stroke();ctx.fillStyle='rgba(184,245,208,.25)';ctx.fill()}
   ctx.lineWidth=Math.max(0.5,1.6/sc);ctx.strokeStyle=s.on?'#1d8f55':'#e0483e';ctx.stroke();
   ctx.font=`700 ${14/sc}px Inter,sans-serif`;ctx.fillStyle=s.on?'#0b6b3a':'#e0483e';ctx.textAlign='center';ctx.fillText('#'+(i+1),s.cx,s.cy-s.h/2-4/sc)});
 }
@@ -1325,11 +1385,12 @@ function shownList(){const q=$('#libsearch').value.trim().toLowerCase();return S
 function renderLib(){
  updateCount();renderFolders();const list=shownList();
  $('#libempty').hidden=S.shapes.length>0;
- $('#lib').innerHTML=list.map(s=>`<div class="lcard${picks.has(s.id)?' picked':''}" data-id="${esc(s.id)}"><label class="pick"><input type="checkbox" data-pick${picks.has(s.id)?' checked':''}> Pick</label>${s.photo&&S.mode==='disk'?`<img src="${esc(DESK.photoURL(s.photo))}" alt="Photo of ${esc(s.name)}" loading="lazy">`:''}${thumb(s)}<input type="text" value="${esc(s.name)}" aria-label="Name" data-f="name"><input type="text" value="${esc(s.folder||'')}" list="folderlist" placeholder="No folder" aria-label="Folder" data-f="folder"><div class="meta">length ${feret(s.pts).toFixed(1)} mm · ${s.w} × ${s.h} mm</div><div class="row"><div><label>Real length mm</label><input type="number" step="0.1" min="1" data-real placeholder="${feret(s.pts).toFixed(1)}"></div><div style="align-self:end"><button class="sm" data-a="fix" style="width:100%">Fix size</button></div></div><div class="row"><div><label>Clearance mm</label><input type="number" step="0.1" min="0" value="${s.clr}" data-f="clr"></div><div><label>Depth mm</label><input type="number" step="0.5" min="0.5" value="${s.depth}" data-f="depth"></div></div><div class="row"><button class="sm pri" data-a="add">Add to board</button><button class="sm" data-a="del">Delete</button></div></div>`).join('');
+ $('#lib').innerHTML=list.map(s=>`<div class="lcard${picks.has(s.id)?' picked':''}" data-id="${esc(s.id)}"><label class="pick"><input type="checkbox" data-pick${picks.has(s.id)?' checked':''}> Pick</label>${s.photo&&S.mode==='disk'?`<img src="${esc(DESK.photoURL(s.photo))}" alt="Photo of ${esc(s.name)}" loading="lazy">`:''}${thumb(s)}<input type="text" value="${esc(s.name)}" aria-label="Name" data-f="name"><input type="text" value="${esc(s.folder||'')}" list="folderlist" placeholder="No folder" aria-label="Folder" data-f="folder"><div class="meta">length ${feret(s.pts).toFixed(1)} mm · ${s.w} × ${s.h} mm${s.refl?' · <span class="tag">Shiny</span>':''}</div><div class="row"><div><label>Real length mm</label><input type="number" step="0.1" min="1" data-real placeholder="${feret(s.pts).toFixed(1)}"></div><div style="align-self:end"><button class="sm" data-a="fix" style="width:100%">Fix size</button></div></div><div class="row"><div><label>Clearance <span data-clrv>${(+s.clr).toFixed(1)} mm</span></label><input type="range" min="0" max="5" step="0.1" value="${s.clr}" data-f="clr" aria-label="Clearance"></div><div><label>Depth mm</label><input type="number" step="0.5" min="0.5" value="${s.depth}" data-f="depth"></div></div><div class="row"><button class="sm pri" data-a="add">Add to board</button><button class="sm" data-a="del">Delete</button></div></div>`).join('');
  $('#lib').querySelectorAll('.lcard').forEach(el=>{const s=S.shapes.find(x=>x.id===el.dataset.id);
   el.querySelector('[data-a=fix]').onclick=()=>{const real=+el.querySelector('[data-real]').value,meas=feret(s.pts);if(!(real>0)){toast('Type the real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; recapture this tool instead');return}
    s.pts=s.pts.map(([x,y])=>[r2(x*f),r2(y*f)]);s.w=r2(s.w*f);s.h=r2(s.h*f);s.area=r2(s.area*f*f);saveShape(s);renderLib();drawBoard();toast(`${s.name} scaled by ${((f-1)*100).toFixed(2)}%`)};
   el.querySelectorAll('input[data-f]').forEach(inp=>inp.onchange=()=>{const f=inp.dataset.f;s[f]=f==='name'?inp.value:f==='folder'?canonFolder(inp.value):Math.max(0,+inp.value||0);saveShape(s);if(f==='clr')el.querySelector('svg').outerHTML=thumb(s);if(f==='folder'){if(libFolder!=='*')renderLib();else renderFolders()}});
+  el.querySelector('[data-f=clr]').oninput=e=>{el.querySelector('[data-clrv]').textContent=(+e.target.value).toFixed(1)+' mm';el.querySelector('svg').outerHTML=thumb({...s,clr:+e.target.value})};
   el.querySelector('[data-pick]').onchange=e=>{if(e.target.checked)picks.add(s.id);else picks.delete(s.id);el.classList.toggle('picked',e.target.checked);pickChanged()};
   el.querySelector('[data-a=add]').onclick=()=>{addItem(s);showTab('board')};
   let armed=false;el.querySelector('[data-a=del]').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to delete';setTimeout(()=>{armed=false;e.target.textContent='Delete'},3000);return}deleteShape(s.id).then(renderLib)}});
@@ -1337,7 +1398,7 @@ function renderLib(){
 $('#libsearch').oninput=renderLib;
 if(DESK){$('#diskopen').onclick=()=>DESK.openFolder();$('#diskchange').onclick=async()=>{try{const d=await DESK.chooseFolder();if(!d)return;useDisk(d);afterLoad();renderLib();toast('Library folder changed')}catch(e){toast('Could not use that folder: '+e.message)}};$('#cpdxf').textContent='Save DXF'}
 $('#libexport').onclick=()=>saveFile('tool-library.json',JSON.stringify({version:1,shapes:S.shapes,cameras:cameras()},null,1),'application/json');
-$('#libimport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const have=new Set(S.shapes.map(s=>s.id));let n=0;for(const s of(j.shapes||[])){if(!s||!Array.isArray(s.pts)||have.has(s.id))continue;const shp={id:String(s.id||'s'+uid()),name:String(s.name||'Tool'),folder:canonFolder(s.folder),pts:s.pts.map(p=>[+p[0],+p[1]]),w:+s.w,h:+s.h,area:+s.area||0,clr:+s.clr||0,depth:+s.depth||15,created:+s.created||Date.now()};S.shapes.push(shp);await saveShape(shp);n++}const haveC=new Set(cameras().map(c=>c.id)),cams=(Array.isArray(j.cameras)?j.cameras:[]).map(cleanCamera).filter(c=>c&&!haveC.has(c.id));if(cams.length)setCameras(cameras().concat(cams));toast(n+' shapes restored'+(cams.length?' and '+cams.length+' camera'+(cams.length===1?'':'s'):''));renderLib()}catch(err){toast('That file is not a library backup')}e.target.value=''};
+$('#libimport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const have=new Set(S.shapes.map(s=>s.id));let n=0;for(const s of(j.shapes||[])){if(!s||!Array.isArray(s.pts)||have.has(s.id))continue;const shp={id:String(s.id||'s'+uid()),name:String(s.name||'Tool'),folder:canonFolder(s.folder),pts:s.pts.map(p=>[+p[0],+p[1]]),w:+s.w,h:+s.h,area:+s.area||0,clr:+s.clr||0,refl:!!s.refl,depth:+s.depth||15,created:+s.created||Date.now()};S.shapes.push(shp);await saveShape(shp);n++}const haveC=new Set(cameras().map(c=>c.id)),cams=(Array.isArray(j.cameras)?j.cameras:[]).map(cleanCamera).filter(c=>c&&!haveC.has(c.id));if(cams.length)setCameras(cameras().concat(cams));toast(n+' shapes restored'+(cams.length?' and '+cams.length+' camera'+(cams.length===1?'':'s'):''));renderLib()}catch(err){toast('That file is not a library backup')}e.target.value=''};
 
 /* ---------- folders (tool groups) ---------- */
 // A shape's folder is a name in shape.folder ('' = none). The desktop app keeps each folder as a subfolder of shapes\.

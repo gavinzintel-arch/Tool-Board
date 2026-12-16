@@ -65,6 +65,38 @@ test('capture: tools in a photo are traced at their true size', async () => {
   await context.close();
 });
 
+test('capture: a shiny tool is spotted and traced at its outer edge, with its own clearance', async () => {
+  const { page, errors, context } = await open(browser, url + '/app/index.html');
+  // a polished bar 200 × 30 mm whose sides show as a 2 mm grey halo, beside a matte one
+  const tools = [{ x: 200, y: 150, w: 200, h: 30, shiny: 2 }, { x: 250, y: 380, w: 150, h: 40 }];
+  await page.setInputFiles('#file', { name: 'shiny.png', mimeType: 'image/png', buffer: await makePhoto(page, tools) });
+  await page.waitForFunction(() => window.__tbm.C.flat && window.__tbm.C.shapes.length === 2, null, { timeout: 30000 });
+  const get = () => page.evaluate(() => window.__tbm.C.shapes.map(s => ({ w: s.w, h: s.h, cy: s.cy, looks: s.looks, refl: s.refl })));
+  let [shiny, matte] = (await get()).sort((a, b) => a.cy - b.cy);
+  assert.equal(shiny.looks, true, 'shiny tool spotted');
+  assert.equal(shiny.refl, true, 'and traced as shiny');
+  assert.ok(Math.abs(shiny.w - 200) <= 1.5 && Math.abs(shiny.h - 30) <= 1, `shiny outline ${shiny.w} × ${shiny.h} vs 200 × 30`);
+  assert.equal(matte.looks, false, 'matte tool not marked shiny');
+  assert.ok(Math.abs(matte.w - 150) <= 1.5 && Math.abs(matte.h - 40) <= 1, `matte outline ${matte.w} × ${matte.h}`);
+  assert.equal(await page.locator('#found .tag').count(), 1);
+  // unticking Shiny tool traces the dark core only, which is the 4 mm smaller size that came out too tight
+  const item = page.locator('#found .fitem', { has: page.locator('.tag') });
+  await item.locator('[data-refl]').uncheck();
+  await page.waitForFunction(() => window.__tbm.C.shapes.some(s => s.reflSet === false && !s.refl));
+  shiny = (await get()).sort((a, b) => a.cy - b.cy)[0];
+  assert.ok(Math.abs(shiny.h - 26) <= 1, `core only: ${shiny.h} vs 26`);
+  await item.locator('[data-refl]').check();
+  await page.waitForFunction(() => window.__tbm.C.shapes.some(s => s.reflSet === true && s.refl));
+  // its own clearance, while the other outline keeps the default
+  await page.locator('#found .fitem', { has: page.locator('.tag') }).locator('[data-clr]').fill('2.5');
+  await page.click('#saveshapes');
+  await page.waitForFunction(() => window.__tbm.S.shapes.length === 2);
+  const saved = await page.evaluate(() => window.__tbm.S.shapes.map(s => ({ h: s.h, clr: s.clr, refl: s.refl })).sort((a, b) => a.h - b.h));
+  assert.deepEqual(saved.map(s => [s.clr, s.refl]), [[2.5, true], [+(await page.inputValue('#clr')), false]]);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('capture: the calibration plate sets the scale, even when the panel edge glows', async () => {
   const { page, errors, context } = await open(browser, url + '/app/index.html');
   const near = (a, b, tol) => Math.abs(a - b) <= tol;

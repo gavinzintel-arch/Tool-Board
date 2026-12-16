@@ -2,6 +2,7 @@
 // Makes a test photo in the page: a white light panel (550 × 550 mm) seen slightly at an angle
 // on a dark table, with dark tools of known size on it. Returns a PNG as a Buffer.
 // Options: plate {x, y, rot} lays the calibration plate there (its top-left corner, in panel mm);
+// A tool with shiny (mm) is drawn as a polished one: see below.
 // glow (mm) makes the lit area look that much bigger on every side, as a glowing panel edge does.
 async function makePhoto(page, tools, { plate = null, glow = 0 } = {}) {
   const url = await page.evaluate(({ tools, plate, glow }) => {
@@ -20,7 +21,13 @@ async function makePhoto(page, tools, { plate = null, glow = 0 } = {}) {
     poly([[-glow, -glow], [550 + glow, -glow], [550 + glow, 550 + glow], [-glow, 550 + glow]], 'rgb(248,248,248)');
     for (const t of tools) {
       const a = (t.rot || 0) * Math.PI / 180, c0 = Math.cos(a), s0 = Math.sin(a);
-      poly([[-t.w / 2, -t.h / 2], [t.w / 2, -t.h / 2], [t.w / 2, t.h / 2], [-t.w / 2, t.h / 2]].map(([u, v]) => [t.x + u * c0 - v * s0, t.y + u * s0 + v * c0]), 'rgb(15,15,15)');
+      const box = (w, h, fill, dx = 0) => poly([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([u, v]) => [t.x + (u + dx) * c0 - v * s0, t.y + (u + dx) * s0 + v * c0]), fill);
+      // shiny: a polished tool, w × h overall, whose sides mirror the panel as a grey band `shiny` mm wide,
+      // with bright highlight streaks inside the dark core
+      if (t.shiny) {
+        box(t.w, t.h, 'rgb(180,180,180)'); box(t.w - 2 * t.shiny, t.h - 2 * t.shiny, 'rgb(15,15,15)');
+        box(1.5, t.h * 0.6, 'rgb(200,200,200)', -t.w / 4); box(1, t.h * 0.4, 'rgb(170,170,170)', t.w / 5);
+      } else box(t.w, t.h, 'rgb(15,15,15)');
     }
     if (plate) { // 140 × 100 mm, holes 5 mm (9 mm at the first) on a 20 mm grid starting 10 mm in
       const a = (plate.rot || 0) * Math.PI / 180, c0 = Math.cos(a), s0 = Math.sin(a), P = ([u, v]) => [plate.x + u * c0 - v * s0, plate.y + u * s0 + v * c0];

@@ -92,7 +92,8 @@
    <div class="stage" id="stage"><canvas id="cv"></canvas><div class="empty" id="stageempty">Choose a photo of tools on the light panel or on paper to start.</div></div>
    <div id="foundwrap" hidden>
     <div class="stagebar" style="margin-top:14px"><h2 style="margin:0;flex:1">Found outlines</h2><input type="text" id="capfolder" list="folderlist" placeholder="Folder (optional)" aria-label="Save into folder" style="max-width:220px"><button class="pri" id="saveshapes">Save checked to library</button></div>
-    <p class="hint" style="margin-top:0">Tap an outline in the picture to tick or untick it. The library keeps the exact traced outline; clearance is applied when you place it on a board.</p>
+    <p class="hint" style="margin-top:0">Tap an outline in the picture to tick or untick it. The library keeps the exact traced outline; clearance is applied when you place it on a board. Each outline has its own clearance slider, which starts at the default.</p>
+    <p class="hint" style="margin-top:0"><b>Shiny tools:</b> a polished tool mirrors the panel along its sides, so its edge shows as a grey halo and the outline would land inside the real edge. Tick <b>Shiny tool</b> to trace the outer edge of the halo instead. Tools that look reflective are ticked for you and marked <i>Looks reflective</i>; untick it if the guess is wrong.</p>
     <div class="found" id="found"></div>
    </div>
   </div>

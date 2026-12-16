@@ -3,6 +3,7 @@
 # defined by an earlier one; functions can also be used before they are defined.
 js/core.js
 js/geometry.js
+js/reflective.js
 js/storage.js
 js/ui.js
 js/presets.js
