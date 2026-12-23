@@ -4,7 +4,7 @@ Every camera lens bends straight lines a little, most near the edges and corners
 
 Lens calibration measures the bending once for each camera and saves it as a **camera** in the app's camera library. After that, pick the camera when you add a tool photo and the app straightens out the lens before it measures anything.
 
-You do this once per camera, and again only if you change the zoom, switch to another lens on the same phone (wide, main or telephoto), or change the photo size.
+You do this once per camera, and again only if you change the zoom, switch to another lens on the same phone (wide, main or telephoto), or change the photo's shape (for example from 4:3 to 16:9).
 
 ## What you need
 
@@ -44,7 +44,7 @@ The app checks each photo as soon as you add it and tells you what to fix: move 
 1. Fix the camera where it will stay for tool photos, at the zoom you'll use.
 2. Lay four to six plates flat on the lit panel: one in each **corner of the camera's view** and one in the **middle**. Look at the camera's screen while you place them: what matters is where they are in the photo, not on the panel. Each plate must be fully in the photo.
 3. On the **Cameras** tab, choose **Quick: one photo, several plates**, press **Take or choose the photo** and take or pick the photo.
-4. The app finds the plates and shows them on a map of the frame. It names any corner or the middle that has no plate, and any plate with missing holes.
+4. The app finds the plates and shows them on a map of the frame. It names any corner or the middle that has no plate, and any plate with missing holes. Three plates are the fewest it accepts, with a warning.
 5. Type a **Camera name** (for example *Bench stand, 1x*), press **Calibrate**, check the result (see *Reading the result* below), and press **Save camera**.
 
 If you move the camera or change the zoom, take the photo again and save it as a new camera.
@@ -119,7 +119,7 @@ When a photo is corrected, the Capture tab says so, for example *Lens corrected 
 
 - **Photo size:** a camera works on photos of the same shape (width to height ratio) as its calibration photos, at any size. A photo of a different shape isn't corrected, and the app tells you so.
 - **Portrait and landscape:** a camera calibrated in landscape still works on portrait photos from the same camera (the correction is turned to match). It's slightly more exact to calibrate the way you usually shoot.
-- **Saving the library:** cameras are kept with the app's settings: in `prefs.json` in the desktop app's library folder, in your Claude account, or in the browser. **Back up library (.json)** includes them, and **Restore** brings them back.
+- **Saving the library:** cameras are kept with the app's settings: in `prefs.json` in the desktop app's library folder, in your Claude account, or in the browser. **Back up library (.json)** includes them, and **Restore** brings them back. After restoring on another device, pick the camera under **Camera used**.
 - **Rename or delete** a camera in the **Camera library** list on the Cameras tab. Deleting takes two taps.
 
 ## Troubleshooting
