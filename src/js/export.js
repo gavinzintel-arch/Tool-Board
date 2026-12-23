@@ -10,20 +10,22 @@ function zipStore(files){ // files: [{name, data:Uint8Array}] -> ArrayBuffer (no
 function stlBinary(tris){const n=tris.length/3,buf=new ArrayBuffer(84+n*50),dv=new DataView(buf);const hdr='Tool board maker STL';for(let i=0;i<hdr.length;i++)dv.setUint8(i,hdr.charCodeAt(i));dv.setUint32(80,n,true);let o=84;
  for(let i=0;i<tris.length;i+=3){const a=tris[i],b=tris[i+1],c=tris[i+2];let nx=(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]),ny=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]),nz=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);const L=Math.hypot(nx,ny,nz)||1;
   for(const v of[nx/L,ny/L,nz/L])dv.setFloat32(o,v,true),o+=4;for(const p of[a,b,c])for(const v of p)dv.setFloat32(o,v,true),o+=4;o+=2}return buf}
-const fname=()=>(B.name||'board').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')||'board';
+const fname=()=>(B.name||'board').normalize('NFD').replace(/[^\w\- ]+/g,'').trim().slice(0,80).trim().replace(/\s+/g,'-')||'board';
+const missingNote=()=>{const n=B.items.filter(it=>kindOf(it)==='tool'&&!shapeOf(it)).length;return n?` · ${n} tool${n===1?' is':'s are'} no longer in the library, so there is no pocket for ${n===1?'it':'them'}`:''};
 $('#exstl').onclick=async()=>{if(!B.items.length){toast('Add some tools first');return}$('#exinfo').textContent='Building…';await new Promise(r=>setTimeout(r,30));
- const r=buildTiles();if(!r.plan.fits){toast('The print bed is too small for the joints');return}
+ const r=buildTiles();if(!r.plan.fits){$('#exinfo').textContent='';toast('The print bed is too small for the joints');return}
  const n=r.tiles.reduce((a,t)=>a+t.m.tris.length/3,0);show3dTiles(r);
- if(r.tiles.length===1){const buf=stlBinary(r.tiles[0].m.tris);$('#exinfo').textContent=`${n.toLocaleString()} triangles · ${(buf.byteLength/1048576).toFixed(1)} MB`;await saveFile(fname()+'.stl',buf,'model/stl');return}
+ if(r.tiles.length===1){const buf=stlBinary(r.tiles[0].m.tris);$('#exinfo').textContent=`${n.toLocaleString()} triangles · ${(buf.byteLength/1048576).toFixed(1)} MB`+missingNote();await saveFile(fname()+'.stl',buf,'model/stl');return}
  const files=r.tiles.map(t=>({name:`${fname()}-${t.name}.stl`,data:new Uint8Array(stlBinary(t.m.tris))}));const zip=zipStore(files);
- $('#exinfo').textContent=`${r.tiles.length} pieces · ${n.toLocaleString()} triangles · ${(zip.size/1048576).toFixed(1)} MB zip`;await saveFile(fname()+'-pieces.zip',zip,'application/zip')};
+ $('#exinfo').textContent=`${r.tiles.length} pieces · ${n.toLocaleString()} triangles · ${(zip.size/1048576).toFixed(1)} MB zip`+missingNote();await saveFile(fname()+'-pieces.zip',zip,'application/zip')};
 function outlineRings(){const res=Math.min(5,3000/Math.max(B.w,B.h)),w=Math.ceil(B.w*res)+2,h=Math.ceil(B.h*res)+2;return regionRings(B.items.filter(i=>i.kind!=='label'),res,w,h)}
 $('#exsvg').onclick=()=>{const rs=outlineRings();const paths=rs.map(r=>`<path d="${pathD(r.pts)}"/>`).join('');
- const tools=B.items.filter(i=>i.kind!=='circle').map(it=>`<path d="${pathD(itemPts(it))}"/>`).join('');
+ const tools=B.items.filter(i=>i.kind!=='circle'&&itemPts(i).length).map(it=>`<path d="${pathD(itemPts(it))}"/>`).join('');
  const svg=`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${B.w}mm" height="${B.h}mm" viewBox="0 0 ${B.w} ${B.h}"><rect x="0" y="0" width="${B.w}" height="${B.h}" fill="none" stroke="#000" stroke-width="0.3"/><g id="pockets" fill="none" stroke="#1d8f55" stroke-width="0.3">${paths}</g><g id="tools" fill="none" stroke="#000" stroke-width="0.2" stroke-dasharray="1 1">${tools}</g></svg>`;
  saveFile(fname()+'.svg',svg,'image/svg+xml')};
-$('#cpdxf').onclick=async()=>{const rs=outlineRings();const L=['0','SECTION','2','HEADER','9','$INSUNITS','70','4','0','ENDSEC','0','SECTION','2','ENTITIES'];
- const poly=(pts,layer)=>{L.push('0','LWPOLYLINE','8',layer,'90',String(pts.length),'70','1');for(const p of pts)L.push('10',p[0].toFixed(3),'20',(B.h-p[1]).toFixed(3))};
+$('#cpdxf').onclick=async()=>{const rs=outlineRings();const L=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$INSUNITS','70','4','0','ENDSEC','0','SECTION','2','ENTITIES'];
+ // R12 polylines: a newer LWPOLYLINE needs handles, subclass markers and tables, and strict readers refuse it without them
+ const poly=(pts,layer)=>{L.push('0','POLYLINE','8',layer,'66','1','70','1','10','0.0','20','0.0','30','0.0');for(const p of pts)L.push('0','VERTEX','8',layer,'10',p[0].toFixed(3),'20',(B.h-p[1]).toFixed(3),'30','0.0');L.push('0','SEQEND','8',layer)};
  poly([[0,0],[B.w,0],[B.w,B.h],[0,B.h]],'BOARD');for(const r of rs)poly(r.pts,'POCKETS');L.push('0','ENDSEC','0','EOF');
  if(DESK){await saveFile(fname()+'.dxf',L.join('\n'),'application/dxf');return}
  try{await navigator.clipboard.writeText(L.join('\n'));toast('DXF copied. Paste it into a text file named board.dxf')}catch(e){toast('Copy was blocked here')}};
