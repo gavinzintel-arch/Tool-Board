@@ -45,3 +45,19 @@ test('choosing a folder as the source fills in the station name', () => {
   assert.equal(dom.el('#gstation').value, 'Cell 12');
   assert.equal(dom.el('#generate').disabled, false);
 });
+
+test('renaming a folder onto another asks first; changing only the case never saves straight onto the old folder', async () => {
+  const saves = [], desk = { load: async () => ({ folder: 'x', shapes: [rectShape(1, 1, { folder: 'Bits' }), rectShape(1, 1, { folder: 'Saws' })], folders: [], boards: [], prefs: {} }),
+    saveShape: async s => { saves.push(s.folder); }, removeFolder: async f => { saves.push('-' + f); }, saveBoard: async () => {}, savePrefs: async () => {} };
+  const { api, dom } = load({ names: ['S', 'initStore', 'libFolder'], window: { tbmDesktop: desk } });
+  await api.initStore();
+  api.libFolder = 'Bits'; dom.el('#foldername').value = 'saws';
+  await dom.el('#folderrename').onclick();
+  assert.deepEqual(saves, [], 'first tap only warns');
+  dom.el('#foldername').value = 'bits';
+  await dom.el('#folderrename').onclick();
+  assert.deepEqual(saves, ['Bits renaming', '-Bits', 'bits', '-Bits renaming']);
+  api.libFolder = 'bits'; dom.el('#foldername').value = 'saws';
+  await dom.el('#folderrename').onclick(); await dom.el('#folderrename').onclick();
+  assert.deepEqual(plain(api.S.shapes.map(s => s.folder)), ['Saws', 'Saws']);
+});
