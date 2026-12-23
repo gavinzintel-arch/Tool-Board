@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('../helpers/load');
+const { rectShape, board } = require('../helpers/fixtures');
+const { solid, checkSolid } = require('../helpers/solid');
 
 const { api } = load({ names: ['zoneChains', 'zoneRings', 'area', 'OUT'] });
 
@@ -56,4 +58,36 @@ test('with the antialiased coverage, a slanted pocket edge comes out straight in
   assert.ok(smooth.length > 0);
   assert.ok(Math.max(...smooth) < 0.06, `off the line by up to ${Math.max(...smooth)} px`);
   assert.ok(Math.max(...stepped) > Math.max(...smooth) * 2, `without coverage: ${Math.max(...stepped)}`);
+});
+
+function model(b, shapes = []) {
+  const { api } = solid(load, ['S', 'B', 'buildModel']);
+  api.S.shapes.push(...shapes); api.B = board({ w: 60, h: 40, ...b });
+  return checkSolid(api.buildModel().tris);
+}
+const clean = (r, msg) => { assert.deepEqual({ open: r.open, shared: r.shared, flat: r.flat }, { open: 0, shared: 0, flat: 0 }, msg); assert.ok(Math.abs(r.up - r.down) < 0.01, `${msg}: top ${r.up}, bottom ${r.down}`); };
+const tool = (s, x, y, depth, extra = {}) => ({ id: 'i' + x + '-' + y, sid: s.id, x, y, rot: 0, flip: false, clr: 0, depth, ...extra });
+
+test('pockets touching or crossing the board edge still give a closed solid', () => {
+  const s = rectShape(20, 10);
+  const r = model({ items: [tool(s, 30, 5, 10), tool(s, 55, 20, 12, { clr: 1 }), tool(s, 5, 20, 6), tool(s, 5, 38, 6), tool(s, 200, 200, 6)] }, [s]);
+  clean(r, 'pockets at the edge');
+  // 20 × 10 × 10 on the top edge; on the right 16 × 12 with 1 mm rounded corners; on the left 15 × 10; corner 15 × 7
+  const cut = 2000 + (16 * 12 - 2 * (1 - Math.PI / 4)) * 12 + 150 * 6 + 15 * 7 * 6;
+  assert.ok(Math.abs(r.volume - (60 * 40 * 20 - cut)) < cut * 0.01, `${60 * 40 * 20 - r.volume} cut, expected ${cut}`);
+});
+
+test('boundaries that run a pixel apart or cross at a sliver do not tangle', () => {
+  const a = rectShape(30, 12), thin = rectShape(34, 0.6);
+  for (const rot of [0, 1, 3, 45]) for (const d of [0, 0.1, 0.25]) clean(model({ items: [tool(a, 25, 20, 10), tool(a, 40, 20 + d, 5, { rot }), tool(thin, 30, 14 + d, 15, { rot }), tool(thin, 30, 26.2, 8, { rot })] }, [a, thin]), `turned ${rot}°, ${d} mm`);
+});
+
+test('pockets that meet only at a corner do not share a wall edge', () => {
+  const s = rectShape(12, 12);
+  clean(model({ items: [tool(s, 20, 12, 10), tool(s, 32, 24, 10), tool(s, 44, 12, 4)] }, [s]), 'corner to corner');
+});
+
+test('boards of 1 mm or less have no room for pockets, and stay flat', () => {
+  const s = rectShape(20, 10);
+  for (const t of [0.5, 1]) { const r = model({ t, items: [tool(s, 20, 20, 10), tool(s, 30, 24, 10, { rot: 30 })] }, [s]); clean(r, `${t} mm`); assert.ok(Math.abs(r.volume - 2400 * t) < 1, `${t} mm: ${r.volume}`); }
 });
