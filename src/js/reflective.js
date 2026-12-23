@@ -13,12 +13,13 @@ const HALO_CUT=0.9,   // brightness (panel = 1) below which a pixel next to the 
 /* n: brightness, normalised to the panel (w × h). core: the tool's mask (1 = tool, holes filled), bw × bh,
    whose top-left pixel is at ox,oy in n. blocked(k): true for pixels of n that must not be grown into
    (other tools, the border, the calibration plate). thr: the darkness cut-off. res: pixels per mm.
+   soft: mm per pixel of the photo itself. A small photo blurs every edge over a pixel or so, which is not a halo.
    Returns the grown mask in a bigger box (mask, bw, bh, ox, oy), its pixel count, the cut-off for tracing
    its edge, the mean halo width in mm, the streaked share, and looks (whether it looks shiny).
    notch is the same box for a tool traced normally: the dark core with notches filled where a shiny part
    (a polished blade or nose on a plastic tool) meets the edge. Only grey pixels the halo reaches that lie in
    a gap of the core no wider than 2 × NOTCH mm are added, so straight and convex edges don't move. */
-function haloTrace(n,w,h,core,cw,ch,cox,coy,thr,res,blocked){
+function haloTrace(n,w,h,core,cw,ch,cox,coy,thr,res,blocked,soft=0){
  // the box leaves room around the core for the growth (G) and for the notch closing (NOTCH), which needs a margin
  const cut=Math.max(thr,HALO_CUT),G=Math.ceil(HALO_MAX*res),P=Math.max(G,Math.ceil(NOTCH*res))+2,bw=cw+2*P,bh=ch+2*P,ox=cox-P,oy=coy-P;
  const m=new Uint8Array(bw*bh),dist=new Int32Array(bw*bh).fill(-1),q=new Int32Array(bw*bh);let qt=0,coreA=0,perim=0,streak=0,inner=0;
@@ -50,5 +51,5 @@ function haloTrace(n,w,h,core,cw,ch,cox,coy,thr,res,blocked){
   for(let k=0;k<bw*bh;k++){const x=k%bw,y=(k/bw)|0;if((x===0||y===0||x===bw-1||y===bh-1)&&!notch[k]){o[k]=1;Q[b2++]=k}}
   while(a2<b2){const k=Q[a2++],x=k%bw,y=(k/bw)|0;for(const nb of[x>0?k-1:-1,x<bw-1?k+1:-1,y>0?k-bw:-1,y<bh-1?k+bw:-1])if(nb>=0&&!o[nb]&&!notch[nb]){o[nb]=1;Q[b2++]=nb}}
   for(let k=0;k<notch.length;k++){notch[k]=o[k]?0:1;npx+=notch[k]}}
- return{mask:m,bw,bh,ox,oy,px,cut,haloW,streaks,notch,notchPx:npx,looks:haloW>=HALO_LOOKS||(haloW>=HALO_LOOKS/2&&streaks>=HALO_STREAKS)};
+ return{mask:m,bw,bh,ox,oy,px,cut,haloW,streaks,notch,notchPx:npx,looks:haloW>=Math.max(HALO_LOOKS,1.3*soft)||(haloW>=Math.max(HALO_LOOKS/2,1.3*soft)&&streaks>=HALO_STREAKS)};
 }

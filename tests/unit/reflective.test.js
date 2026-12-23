@@ -35,6 +35,14 @@ test('haloTrace leaves a matte tool with a soft edge alone and does not call it 
   assert.equal(out.looks, false);
 });
 
+test('a soft edge in a small photo (1 mm per pixel) is blur, not a halo; a wide halo still counts', () => {
+  const call = (s, soft) => r.haloTrace(s.n, s.w, s.h, s.core, s.cw, s.ch, s.ox, s.oy, 0.5, 4, () => false, soft);
+  const blur = scene({ halo: 3 });// 0.75 mm
+  assert.equal(call(blur, 0.3).looks, true);
+  assert.equal(call(blur, 1).looks, false);
+  assert.equal(call(scene({ halo: 8 }), 1).looks, true);
+});
+
 test('haloTrace grows at most 4 mm and never into blocked pixels', () => {
   const s = scene({ halo: 30 });
   const box = out => { let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1; for (let k = 0; k < out.mask.length; k++) if (out.mask[k]) { const x = k % out.bw + out.ox, y = ((k / out.bw) | 0) + out.oy; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, x1, y0, y1]; };
