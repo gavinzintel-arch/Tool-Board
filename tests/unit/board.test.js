@@ -5,7 +5,7 @@ const { load } = require('../helpers/load');
 const { rectShape, board, close, overlap } = require('../helpers/fixtures');
 
 function setup() {
-  const r = load({ names: ['S', 'B', 'sel', 'kindOf', 'labelW', 'itemPts', 'itemBox', 'groupBox', 'moveItem', 'rotateItem', 'placeFree', 'addItem', 'shapeOf'] });
+  const r = load({ names: ['S', 'B', 'sel', 'kindOf', 'labelW', 'itemPts', 'itemBox', 'groupBox', 'moveItem', 'rotateItem', 'placeFree', 'addItem', 'shapeOf', 'boardChanged'] });
   r.api.B = board();
   return r;
 }
@@ -72,4 +72,77 @@ test('addItem puts a new tool where it does not overlap the others', () => {
   assert.equal(boxes.length, 3);
   for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(!overlap(boxes[i], boxes[j]), `${i} and ${j} overlap`);
   for (const b of boxes) assert.ok(b.x0 >= 8 && b.y0 >= 8 && b.x1 <= 292 && b.y1 <= 192, JSON.stringify(b));
+});
+
+test('a tool whose shape was deleted does not throw the other tools off the board', () => {
+  const { api, dom } = setup();
+  const s = rectShape(60, 20);
+  api.S.shapes.push(s);
+  api.B.items.push(tool(s, { id: 'gone', sid: 'gone' }), tool(s));
+  dom.el('#arrange').onclick();
+  for (const it of api.B.items) assert.ok(it.x >= 0 && it.x <= 300 && it.y >= 0 && it.y <= 200, `${it.x}, ${it.y}`);
+  api.B.items.pop();
+  dom.el('#fitboard').onclick();
+  assert.ok(api.B.w > 0 && api.B.h > 0);
+});
+
+test('flipping a tool mirrors its finger holes with it, at any angle', () => {
+  const r = load({ names: ['S', 'B', 'flipItem'] }), s = rectShape(60, 20);
+  r.api.S.shapes.push(s); r.api.B = board();
+  const t = tool(s, { rot: 90 }), h = { id: 'h', kind: 'slot', d: 10, len: 20, x: 110, y: 70, rot: 100, att: t.id }, l = { id: 'l', kind: 'label', text: 'x', size: 8, x: 100, y: 90, rot: 0, att: t.id };
+  r.api.B.items.push(t, h, l);
+  r.api.flipItem(t);
+  assert.ok(close(h.x, 110) && close(h.y, 30) && close(h.rot, 80), JSON.stringify(h));
+  assert.deepEqual([l.x, l.y, l.rot], [100, 90, 0]);
+  r.api.flipItem(t);
+  assert.ok(close(h.x, 110) && close(h.y, 70) && close(h.rot, 100));
+});
+
+test('duplicating a tool brings its holes and labels, and works when the board is full', () => {
+  const { api, dom } = setup(), s = rectShape(280, 180);
+  api.S.shapes.push(s);
+  const t = tool(s, { x: 150, y: 100 });
+  api.B.items.push(t, { id: 'h', kind: 'circle', d: 10, len: 10, x: 150, y: 20, rot: 0, clr: 0, depth: 9, att: t.id });
+  api.sel = 0;
+  dom.el('#dup').onclick();
+  const [, , c, h] = api.B.items;
+  assert.equal(h.att, c.id);
+  assert.notEqual(h.id, 'h');
+  assert.deepEqual([c.x, c.y, h.y], [160, 110, 30]);
+});
+
+test('blank or impossible sizes put the old value back or are kept within limits', () => {
+  const { api, dom } = setup();
+  const type = (id, v) => { dom.el(id).value = v; dom.el(id).onchange(); return dom.el(id).value; };
+  assert.equal(type('#bw', ''), 300); assert.equal(api.B.w, 300);
+  assert.equal(type('#bh', '-5'), 20); assert.equal(type('#bt', '0'), 2);
+  api.B.items.push({ id: 'h', kind: 'circle', d: 25, len: 25, x: 50, y: 50, rot: 0, clr: 0, depth: 1 });
+  api.sel = 0;
+  assert.equal(type('#sd', ''), 25); assert.equal(type('#sd', '2'), 5);
+});
+
+test('undo and redo: each board has its own steps, and quick slider changes make one', () => {
+  const r = load({ names: ['S', 'B', 'sel', 'addItem', 'boardChanged', 'renderBoardUI'] }), { api, dom } = r, s = rectShape(40, 20);
+  api.S.shapes.push(s);
+  const one = board({ id: 'one' }), two = board({ id: 'two' });
+  api.S.boards.push(one, two);
+  api.B = one; api.renderBoardUI();
+  assert.equal(dom.el('#undo').disabled, true);
+  api.addItem(s);
+  for (const v of [5, 6, 7]) { dom.el('#sdepr').value = v; dom.el('#sdepr').oninput(); }
+  api.boardChanged(); // nothing changed: not a step
+  dom.el('#undo').onclick();
+  assert.equal(one.items[0].depth, 12);
+  api.B = two; api.renderBoardUI();
+  assert.equal(dom.el('#undo').disabled, true);
+  api.B = one; api.renderBoardUI();
+  dom.el('#undo').onclick();
+  assert.equal(one.items.length, 0);
+  dom.el('#undo').onclick(); // nothing left
+  dom.el('#redo').onclick(); dom.el('#redo').onclick();
+  assert.equal(one.items[0].depth, 7);
+  assert.equal(dom.el('#redo').disabled, true);
+  dom.el('#undo').onclick();
+  one.w = 400; api.boardChanged();
+  assert.equal(dom.el('#redo').disabled, true, 'a new change drops the undone ones');
 });

@@ -317,3 +317,137 @@ test('board view: the selected tool is edited beside it, turned by its handle, a
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// ---------- editing a board by hand ----------
+const RECT = (id, name, w, h) => ({ id, name, folder: '', pts: [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], w, h, area: w * h, clr: 1, depth: 12, created: 1 });
+const ITEM = (id, sid, x, y) => ({ id, sid, x, y, rot: 0, flip: false, clr: 1, depth: 12 });
+async function openBoard(boards) {
+  const o = await open(browser, url + '/app/index.html');
+  await o.page.setViewportSize({ width: 1366, height: 768 });
+  await o.page.evaluate(([s, b]) => { localStorage.setItem('tbm.shapes', JSON.stringify(s)); localStorage.setItem('tbm.boards', JSON.stringify(b)); }, [[RECT('sA', 'Alpha', 60, 20), RECT('sB', 'Beta', 60, 20)], boards]);
+  await o.page.reload();
+  await o.page.click('nav button[data-tab=board]');
+  const at = i => o.page.evaluate(i => { const r = document.querySelector('#bcv').getBoundingClientRect(), v = window.__tbm.view(), it = window.__tbm.B.items[i]; return [r.x + v.off[0] + it.x * v.scale, r.y + v.off[1] + it.y * v.scale]; }, i);
+  const items = f => o.page.evaluate(f => window.__tbm.B.items.map(it => f.map(k => it[k])), f);
+  return { ...o, at, items };
+}
+const BOARD = (id, items) => ({ id, name: id, w: 300, h: 200, t: 20, margin: 8, items });
+
+test('board: a value still being typed goes to the tool it was typed for, and a wobbly click moves nothing', async () => {
+  const { page, errors, context, at, items } = await openBoard([BOARD('b1', [ITEM('i1', 'sA', 60.4, 40.4), ITEM('i2', 'sB', 60, 170)])]);
+  await page.mouse.click(...await at(0));
+  await page.fill('#sdep', '5');
+  await page.mouse.click(...await at(1));
+  assert.deepEqual(await items(['depth']), [[5], [12]]);
+  await page.fill('#sdep', '6');
+  const box = await page.locator('#bcv').boundingBox();
+  await page.mouse.click(box.x + 3, box.y + 3); // empty space: deselects
+  assert.deepEqual(await items(['depth']), [[5], [6]]);
+  assert.equal(await page.isVisible('#selcard'), false);
+  // the page must not scroll under the pointer when the board takes the focus
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+  const [x, y] = await at(0);
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 1, y + 1); await page.mouse.up();
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  assert.deepEqual(await items(['x', 'y']), [[60.4, 40.4], [60, 170]]);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('board: Delete during a drag, the right button, a second finger and dragging off the board are harmless', async () => {
+  const { page, errors, context, at, items } = await openBoard([BOARD('b1', [ITEM('i1', 'sA', 60, 40), ITEM('i2', 'sB', 60, 170)])]);
+  let [x, y] = await at(0);
+  await page.mouse.move(x, y); await page.mouse.down({ button: 'right' }); await page.mouse.move(x + 60, y); await page.mouse.up({ button: 'right' });
+  assert.deepEqual((await items(['x']))[0], [60]);
+  const a = await at(0), b = await at(1);
+  await page.evaluate(([a, b]) => {
+    const c = document.querySelector('#bcv'); c.setPointerCapture = () => {};
+    const f = (t, id, [x, y]) => c.dispatchEvent(new PointerEvent(t, { pointerId: id, isPrimary: id === 1, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }));
+    f('pointerdown', 1, a); f('pointerdown', 2, b); f('pointermove', 2, [b[0] + 80, b[1]]); f('pointerup', 2, b); f('pointermove', 1, [a[0] + 3, a[1]]); f('pointerup', 1, a);
+    delete c.setPointerCapture;
+  }, [a, b]);
+  assert.deepEqual(await items(['x', 'y']), [[60, 40], [60, 170]]);
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(2, 2, { steps: 3 }); await page.mouse.up();
+  assert.deepEqual((await items(['x', 'y']))[0], [0, 0], 'its centre stays on the board');
+  await page.click('#undo');
+  assert.deepEqual((await items(['x', 'y']))[0], [60, 40]);
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 20, y); await page.keyboard.press('Delete'); await page.mouse.move(x + 40, y); await page.mouse.up();
+  assert.equal((await items(['id'])).length, 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('board: Ctrl+Z and Ctrl+Y, browser shortcuts left alone, items picked with the keyboard, Esc in the panel', async () => {
+  const { page, errors, context, at, items } = await openBoard([BOARD('b1', [ITEM('i1', 'sA', 60, 40), ITEM('i2', 'sB', 60, 170)])]);
+  await page.focus('#bcv');
+  await page.keyboard.press('n'); await page.keyboard.press('n');
+  assert.equal(await page.textContent('#selname'), 'Beta');
+  await page.keyboard.press('Shift+N');
+  assert.equal(await page.textContent('#selname'), 'Alpha');
+  const handled = await page.evaluate(() => !document.querySelector('#bcv').dispatchEvent(new KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true, cancelable: true })));
+  assert.equal(handled, false); assert.deepEqual((await items(['rot']))[0], [0]);
+  await page.keyboard.press('Delete');
+  assert.equal((await items(['id'])).length, 1);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await items(['id']), [['i1'], ['i2']]);
+  await page.keyboard.press('Control+y');
+  assert.deepEqual(await items(['id']), [['i2']]);
+  await page.click('#undo');
+  // in a text field Ctrl+Z belongs to the field
+  await page.fill('#bname', 'Renamed'); await page.keyboard.press('Control+z');
+  assert.equal((await items(['id'])).length, 2);
+  await page.mouse.click(...await at(0));
+  await page.fill('#sdep', '7'); await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#selcard'), false);
+  assert.deepEqual((await items(['depth']))[0], [7]);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('board: a deleted shape is marked and can be removed, warnings follow the open board, and closing keeps the last edit', async () => {
+  const { page, errors, context, at, items } = await openBoard([BOARD('b1', [ITEM('i1', 'gone', 60, 40)]), BOARD('b2', [ITEM('i3', 'sA', 60, 40), ITEM('i4', 'sB', 62, 42)])]);
+  assert.match(await page.textContent('#bwarn'), /deleted from the library/);
+  await page.selectOption('#boardsel', 'b2');
+  assert.match(await page.textContent('#bwarn'), /overlap/);
+  await page.selectOption('#boardsel', 'b1');
+  assert.doesNotMatch(await page.textContent('#bwarn'), /overlap/);
+  await page.mouse.click(...await at(0));
+  assert.equal(await page.textContent('#selname'), 'Missing shape');
+  await page.click('#del');
+  await page.reload(); // well inside the 1.2 s the save normally waits
+  await page.click('nav button[data-tab=board]');
+  assert.deepEqual(await items(['id']), []);
+  // deleting a shape says which boards use it
+  await page.click('nav button[data-tab=library]');
+  await page.click('.lcard [data-a=del]');
+  assert.equal(await page.textContent('.lcard [data-a=del]'), 'On 1 board. Tap again to delete');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('library: HTML in a stored record is not run', async () => {
+  const { page, errors, context } = await openBoard([]);
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('tbm.shapes')); s[0].w = s[0].clr = s[0].depth = '"><img src=x onerror="window.__hit=1">'; localStorage.setItem('tbm.shapes', JSON.stringify(s)); });
+  await page.reload();
+  await page.click('nav button[data-tab=library]');
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__hit), undefined);
+  assert.equal(await page.locator('.lcard').count(), 2);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('library: Fix size on a tool that is on a board refreshes the seams shown there', async () => {
+  const { page, errors, context } = await openBoard([{ ...BOARD('b1', [ITEM('i1', 'sA', 250, 100)]), w: 600 }]);
+  assert.doesNotMatch(await page.textContent('#tileinfo'), /passes through/);
+  await page.evaluate(() => { const s = window.__tbm.S.shapes[0]; s.pts = s.pts.map(([x, y]) => [x * 4, y]); s.w *= 4; }); // 240 mm long: 130 to 370
+  await page.click('nav button[data-tab=library]');
+  const card = page.locator('.lcard[data-id=sA]');
+  await card.locator('[data-real]').fill('480');
+  await card.locator('[data-a=fix]').click();
+  assert.match(await page.textContent('.toast'), /also on 1 board/);
+  await page.click('nav button[data-tab=board]');
+  assert.match(await page.textContent('#tileinfo'), /passes through/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
