@@ -15,8 +15,8 @@ function renderCameras(){
  $('#camlist').querySelectorAll('.fitem').forEach(el=>{const id=el.dataset.id;
   // renamed in place: redrawing the list here would pull the input out from under its own change event
   el.querySelector('input').onchange=e=>{const name=e.target.value.trim();if(!name){e.target.value=cameras().find(c=>c.id===id).name;return}S.prefs.cameras=cameras().map(c=>c.id===id?{...c,name}:c);savePrefs();renderCamSelect();renderLensStat()};
-  el.querySelector('[data-a=use]').onclick=()=>{S.prefs.camera=id;savePrefs();renderCameras();if(C.raw)openPhoto()};
-  let armed=false;el.querySelector('[data-a=del]').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to delete';setTimeout(()=>{armed=false;e.target.textContent='Delete'},3000);return}setCameras(cameras().filter(c=>c.id!==id));if(C.raw)openPhoto()}});
+  el.querySelector('[data-a=use]').onclick=()=>{if(id===S.prefs.camera)return;S.prefs.camera=id;savePrefs();renderCameras();if(C.raw)openPhoto()};
+  let armed=false;el.querySelector('[data-a=del]').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to delete';setTimeout(()=>{armed=false;e.target.textContent='Delete'},3000);return}const used=S.prefs.camera===id;setCameras(cameras().filter(c=>c.id!==id));if(used&&C.raw)openPhoto()}});
  renderLensStat();
 }
 $('#camsel').onchange=()=>{S.prefs.camera=$('#camsel').value;savePrefs();renderCameras();if(C.raw)openPhoto()};
@@ -116,11 +116,12 @@ function renderLensResult(){
  const v=lensVerdict(R.rms,Math.max(R.w,R.h)),label=k=>R.mode==='plates'?`plate ${k+1}`:`${k+1} (${esc(LENS_SHOTS[k].name)})`,med=[...R.per].sort((a,b)=>a-b)[R.per.length>>1],bad=R.shots.filter((k,j)=>R.per[j]>Math.max(3*med,1.5));
  el.innerHTML=`<p class="lres ${v.ok?'pass':'fail'}"><strong>${v.word}: average error ${R.rms.toFixed(2)} px.</strong> ${v.ok?'Below one pixel is what to aim for on a sharp photo.':'Retake blurry shots, check the plate is flat and fully in frame, and calibrate again.'}</p>`+
   (bad.length?`<p class="hint warn">${R.mode==='plates'?'These plates fit much worse than the rest; check they lie flat and are in focus':'These shots fit much worse than the rest and may be blurred or mismatched'}: ${bad.map(label).join(', ')}. Retake and calibrate again.</p>`:'')+
+  (R.gaps.length?`<p class="lres fail"><strong>Not reliable near the edges of the frame.</strong> No plate reached the ${R.gaps.join(', ')} of the frame, so the correction there is a guess and can make sizes wrong. Add ${R.mode==='plates'?'a plate':'a shot'} there and calibrate again.</p>`:'')+
   `<p class="hint">Focal length ${R.cam.f.toFixed(0)} px, centre ${R.cam.cx.toFixed(0)}, ${R.cam.cy.toFixed(0)} · k1 ${R.cam.k1.toFixed(4)}, k2 ${R.cam.k2.toFixed(4)}, p1 ${R.cam.p1.toFixed(5)}, p2 ${R.cam.p2.toFixed(5)} · moves the frame's edges up to ${lensMaxShift(R.cam,R.w,R.h).toFixed(1)} px.</p>`+(R.mode==='plates'?'<p class="hint">Made from one photo of flat plates, so the focal length is a typical value rather than measured. This corrects the lens fully for tracing, but keep the camera in this position and at this zoom; use the guided photos for a handheld camera.</p>':'');
 }
 $('#lsave').onclick=()=>{const R=LC.res;if(!R)return;const name=$('#lname').value.trim()||'Camera '+(cameras().length+1);
  const c=R.cam,prof={id:'c'+uid(),name,mode:R.mode,w:R.w,h:R.h,f:c.f,cx:c.cx,cy:c.cy,k1:c.k1,k2:c.k2,p1:c.p1,p2:c.p2,rms:R.rms,n:R.shots.length,created:Date.now()};
- S.prefs.camera=prof.id;setCameras(cameras().concat(prof));toast(`${name} saved and picked for new photos`);$('#lname').value=''};
+ S.prefs.camera=prof.id;setCameras(cameras().concat(prof));toast(`${name} saved and picked for new photos`);$('#lname').value='';if(C.raw)openPhoto()};
 /* a camera profile from a backup, checked; null if it isn't one */
 function cleanCamera(c){if(!c||typeof c!=='object')return null;const o={id:String(c.id||'c'+uid()),name:String(c.name||'Camera').slice(0,80),mode:c.mode==='plates'?'plates':'photos',created:+c.created||Date.now()};
  for(const k of['w','h','f','cx','cy','k1','k2','p1','p2','rms','n']){o[k]=+c[k];if(!isFinite(o[k]))return null}return o.w>0&&o.h>0&&o.f>0?o:null}

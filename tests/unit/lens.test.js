@@ -178,6 +178,16 @@ function panelPoses(L, spots, w = W, h = H) {
 }
 const LENS = { ...CAM, p1: 0, p2: 0 };
 
+test('a fit whose photos never reach the frame\'s corners is flagged, however small its error', () => {
+  const dist = CAM.f * 140 / (0.28 * W), mid = [];
+  for (let i = 0; i < 6; i++) mid.push(viewOf(lp.poseAt(CAM, W / 2 + i * 5, H / 2, dist, lp.rotation(25 * Math.cos(i), 25 * Math.sin(i), i * 8)), 0.1, i + 1));
+  const r = c.calibrateLens(mid, W, H);
+  assert.ok(c.lensVerdict(r.rms, W).ok, `the error alone looks fine: ${r.rms}`);
+  assert.equal(r.gaps.length, 4, r.gaps.join());
+  const all = c.calibrateLens(lp.shotPoses(CAM, W, H, c.LENS_SHOTS).map((p, i) => viewOf(p, 0.1, i + 1)), W, H);
+  assert.equal(all.gaps.length, 0, all.gaps.join());
+});
+
 test('quick mode: finds five plates in one photo and recovers the lens from them', () => {
   const g = lp.renderMany(LENS, panelPoses(LENS, c.LENS_PLATE_SPOTS), W, H);
   const found = c.findPlates(g, W, H);
