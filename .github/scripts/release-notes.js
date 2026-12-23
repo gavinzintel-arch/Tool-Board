@@ -10,7 +10,7 @@ const START = '<!-- release-notes -->', END = '<!-- /release-notes -->';
 function notesByVersion(text) {
   const out = {};
   let cur = null;
-  for (const line of text.split('\n')) {
+  for (const line of text.split(/\r?\n/)) {
     const m = /^## (\S+)\s*$/.exec(line);
     if (m) { cur = m[1]; out[cur] = []; continue; }
     if (cur) out[cur].push(line);
