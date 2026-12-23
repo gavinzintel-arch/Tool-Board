@@ -88,7 +88,7 @@ def main():
         return
     APP.mkdir(exist_ok=True)
     for p, t in files.items():
-        p.write_text(t, encoding="utf-8")
+        p.write_bytes(t.encode("utf-8"))  # not write_text: that writes CRLF on Windows
     (APP / "three.min.js").write_bytes(three)
     print("Wrote index.html")
     print(f"Wrote app/ (cache version {version})")

@@ -4,6 +4,7 @@ name: Windows desktop app
 # Every run uploads them as a workflow artifact. A push to main also publishes them
 # as a GitHub release named after the version in desktop/package.json. A version with a
 # suffix (1.1.0-beta.1) is published as a beta: a pre-release that isn't marked latest.
+# A version that is already released is left alone: raise the version to publish a change.
 on:
   push:
     branches: [main]
@@ -13,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -41,6 +42,22 @@ jobs:
           name: tool-board-maker-windows
           path: desktop/dist/*.exe
           if-no-files-found: error
+
+  # Only this job can write to the repository; the build above, which runs npm packages, can't.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
       - name: Read version
         id: ver
         shell: bash
@@ -49,8 +66,19 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           # a version with a suffix, such as 1.1.0-beta.1, is published as a beta (a GitHub pre-release)
           if [[ "$v" == *-* ]]; then echo "beta=true" >> "$GITHUB_OUTPUT"; echo "label= (beta)" >> "$GITHUB_OUTPUT"; else echo "beta=false" >> "$GITHUB_OUTPUT"; echo "label=" >> "$GITHUB_OUTPUT"; fi
+          # already published with both .exe files? (an unfinished release is filled in below)
+          n=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq ".[] | select(.tag_name == \"v$v\" and (.draft | not)) | .assets[] | select(.state == \"uploaded\") | .name | select(endswith(\".exe\"))" | wc -l)
+          if [ "$n" -ge 2 ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Version $v is already released, so its files were left as they are. Raise the version in desktop/package.json to publish this change."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Get the .exe files
+        if: steps.ver.outputs.publish == 'true'
+        run: gh run download "$GITHUB_RUN_ID" --name tool-board-maker-windows --dir desktop/dist
       - name: Publish release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.ver.outputs.publish == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.ver.outputs.version }}
@@ -69,8 +97,9 @@ jobs:
           files: desktop/dist/*.exe
           overwrite_files: true
       - name: Add the release notes from CHANGELOG.md
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: node .github/scripts/release-notes.js ${{ steps.ver.outputs.version }}
+        if: steps.ver.outputs.publish == 'true'
+        run: node .github/scripts/release-notes.js "$VERSION"
         env:
+          VERSION: ${{ steps.ver.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}

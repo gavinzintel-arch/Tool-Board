@@ -124,3 +124,129 @@ test('switching to an empty folder copies the library; a folder with a library i
   await lib.adoptFolder(a, c);
   assert.deepEqual((await lib.load(c)).shapes.map(s => s.id), ['two']);
 });
+
+// ---------- odd files and failures ----------
+const quiet = async fn => { const w = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = w; } };
+// Makes fs/promises treat file names as Windows does: case is kept but ignored.
+async function ignoringCase(fn) {
+  const fsp = require('fs/promises'), orig = {};
+  const real = p => {
+    const parts = path.resolve(String(p)).split(path.sep);
+    let at = parts.shift() + path.sep;
+    for (const n of parts) {
+      let names = [];
+      try { names = fs.readdirSync(at); } catch {}
+      at = path.join(at, names.find(x => x.toLowerCase() === n.toLowerCase()) || n);
+    }
+    return at;
+  };
+  for (const k of ['mkdir', 'open', 'writeFile', 'readdir', 'readFile', 'rm', 'rmdir', 'stat']) { orig[k] = fsp[k]; fsp[k] = (p, ...a) => orig[k].call(fsp, real(p), ...a); }
+  orig.rename = fsp.rename;
+  fsp.rename = (a, b) => orig.rename.call(fsp, real(a), path.join(real(path.dirname(b)), path.basename(b)));
+  try { return await fn(); } finally { Object.assign(fsp, orig); }
+}
+
+test('Windows: changing only the case of a folder name keeps its tools', () => ignoringCase(async () => {
+  const dir = tmp();
+  await lib.ensure(dir);
+  for (const id of ['a', 'b']) await lib.saveShape(dir, rectShape(1, 1, { id, folder: 'bench' }));
+  for (const id of ['a', 'b']) await lib.saveShape(dir, rectShape(1, 1, { id, folder: 'Bench' }));
+  await lib.removeFolder(dir, 'bench');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'shapes')), ['Bench']);
+  assert.deepEqual((await lib.load(dir)).shapes.map(s => s.id + s.folder).sort(), ['aBench', 'bBench']);
+}));
+
+test('Windows: a folder that is in use keeps its old spelling and its tools', () => ignoringCase(async () => {
+  const dir = tmp(), fsp = require('fs/promises'), rename = fsp.rename;
+  await lib.ensure(dir);
+  await lib.saveShape(dir, rectShape(1, 1, { id: 'a', folder: 'bench' }));
+  fsp.rename = (a, b) => (a.endsWith('.tmp') ? rename(a, b) : Promise.reject(Object.assign(new Error('in use'), { code: 'EPERM' })));
+  try { await lib.saveShape(dir, rectShape(1, 1, { id: 'a', name: 'new', folder: 'Bench' })); } finally { fsp.rename = rename; }
+  assert.deepEqual((await lib.load(dir)).shapes.map(s => s.name + s.folder), ['newbench']);
+}));
+
+test('folder names that Windows would change or refuse', () => {
+  assert.equal(lib.folderDir('con.old'), 'con_.old');
+  assert.equal(lib.folderDir('Console'), 'Console');
+  assert.equal(lib.folderDir('a'.repeat(59) + '.b'), 'a'.repeat(59));
+  assert.equal(lib.folderDir('???'), '_');
+  assert.equal(lib.folderDir('  '), '');
+});
+
+test('files that are not shapes or boards are skipped and listed', () => quiet(async () => {
+  const dir = tmp();
+  await lib.ensure(dir);
+  await lib.saveShape(dir, rectShape(1, 1, { id: 'ok' }));
+  await lib.saveBoard(dir, board());
+  fs.writeFileSync(path.join(dir, 'shapes', 'backup.json'), '{"shapes":[]}');
+  fs.writeFileSync(path.join(dir, 'shapes', 'cut.json'), '{"id":"cut","pts":[[1,');
+  fs.writeFileSync(path.join(dir, 'boards', 'null.json'), 'null');
+  const d = await lib.load(dir);
+  assert.deepEqual(d.shapes.map(s => s.id), ['ok']);
+  assert.deepEqual(d.boards.map(b => b.id), ['b1']);
+  assert.deepEqual(d.problems.map(p => path.basename(p.file)).sort(), ['backup.json', 'cut.json', 'null.json']);
+  assert.ok(exists(path.join(dir, 'shapes', 'cut.json')), 'left where it was');
+}));
+
+test('a damaged prefs.json is kept beside the new one', () => quiet(async () => {
+  const dir = tmp();
+  await lib.ensure(dir);
+  fs.writeFileSync(path.join(dir, 'prefs.json'), '{"cameras":[{"id":"c1"');
+  const d = await lib.load(dir);
+  assert.deepEqual(d.prefs, {});
+  assert.equal(d.problems.length, 1);
+  await lib.savePrefs(dir, { clr: 1 });
+  assert.match(fs.readFileSync(path.join(dir, 'prefs.unreadable.json'), 'utf8'), /cameras/);
+}));
+
+test('two files with one id load as one tool, the newest, and are deleted together', async () => {
+  const dir = tmp(), f = n => path.join(dir, 'shapes', n);
+  await lib.ensure(dir);
+  await lib.saveShape(dir, rectShape(1, 1, { id: 'a', name: 'new' }));
+  fs.writeFileSync(f('a-LAPTOP.json'), JSON.stringify(rectShape(1, 1, { id: 'a', name: 'old' })));
+  fs.utimesSync(f('a-LAPTOP.json'), 1000, 1000);
+  assert.deepEqual((await lib.load(dir)).shapes.map(s => s.name), ['new']);
+  fs.utimesSync(f('a.json'), 500, 500);
+  assert.deepEqual((await lib.load(dir)).shapes.map(s => s.name), ['old']);
+  await lib.deleteShape(dir, 'a');
+  assert.deepEqual((await lib.load(dir)).shapes, []);
+});
+
+test('deleting a shape only deletes a photo in images/', async () => {
+  const dir = tmp();
+  await lib.ensure(dir);
+  await lib.saveBoard(dir, board());
+  await lib.saveShape(dir, rectShape(1, 1, { id: 'a', photo: 'boards/b1.json' }));
+  await lib.deleteShape(dir, 'a');
+  assert.equal((await lib.load(dir)).boards.length, 1);
+  assert.throws(() => lib.photoFile(dir, 'prefs.json'));
+});
+
+test('a file held open for a moment is saved on a later try; a failed save leaves no temporary file', async () => {
+  const dir = tmp(), fsp = require('fs/promises'), rename = fsp.rename;
+  await lib.ensure(dir);
+  const busy = () => Promise.reject(Object.assign(new Error('busy'), { code: 'EPERM' }));
+  let n = 0;
+  try {
+    fsp.rename = (a, b) => (n++ < 2 ? busy() : rename(a, b));
+    await lib.saveBoard(dir, board({ name: 'saved' }));
+    fsp.rename = () => Promise.reject(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+    await assert.rejects(lib.saveBoard(dir, board({ name: 'lost' })), /full/);
+  } finally { fsp.rename = rename; }
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'boards')), ['b1.json']);
+  assert.equal((await lib.load(dir)).boards[0].name, 'saved');
+});
+
+test('changing folder: a copy that stopped part way is done again; a folder inside the library is refused', async () => {
+  const a = tmp(), b = tmp(), fsp = require('fs/promises'), cp = fsp.cp;
+  await lib.ensure(a);
+  await lib.saveShape(a, rectShape(1, 1, { id: 'one' }));
+  await lib.saveBoard(a, board());
+  fsp.cp = (from, ...r) => (from.endsWith('boards') ? Promise.reject(new Error('disk full')) : cp(from, ...r));
+  try { await assert.rejects(lib.adoptFolder(a, b), /disk full/); } finally { fsp.cp = cp; }
+  await lib.adoptFolder(a, b);
+  assert.equal((await lib.load(b)).boards.length, 1);
+  assert.ok(!exists(path.join(b, '.copying')));
+  await assert.rejects(lib.adoptFolder(a, path.join(a, 'exports')), /not inside/);
+  assert.deepEqual(fs.readdirSync(path.join(a, 'exports')), []);
+});
