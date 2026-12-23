@@ -1,5 +1,5 @@
 /* ---------- tiling ---------- */
-function bedPrefs(){const b=S.prefs.bed||{};return{w:b.w||325,h:b.h||325,dove:b.dove!==false,gap:b.gap!=null?b.gap:0.3,size:b.size||12}}
+function bedPrefs(){const b=S.prefs.bed||{};return{w:b.w||325,h:b.h||325,dove:b.dove!==false,gap:b.gap!=null?Math.min(b.gap,1.5):0.3,size:Math.min(40,Math.max(6,b.size||12))}} // the limits the form gives; past them a joint can't hold
 function coverage(){ // 1 px per mm mask of everything cut or raised
  const w=Math.ceil(B.w)+1,h=Math.ceil(B.h)+1,oc=document.createElement('canvas');oc.width=w;oc.height=h;const x=oc.getContext('2d',{willReadFrequently:true});
  for(const it of B.items)drawPocket(x,it);const d=x.getImageData(0,0,w,h).data,m=new Uint8Array(w*h);for(let k=0;k<w*h;k++)m[k]=d[k*4+3]>60?1:0;
@@ -11,25 +11,27 @@ function tilePlan(){
  if(B.w<=P.w&&B.h<=P.h)return{P,L,head,neck,xs:[0,B.w],ys:[0,B.h],tabs:[],n:1,fits:true};
  if(maxW<20||maxH<20)return{P,L,head,neck,xs:[0,B.w],ys:[0,B.h],tabs:[],n:1,fits:false};
  const cov=coverage();
- const seams1=(n,len,max,band,line)=>{const out=[0];const even=len/n,slack=Math.max(0,(max-even)/2);let cut=0;
-  for(let i=1;i<n;i++){const e=i*even;let best=e,bc=1e18;for(let p=Math.ceil(e-slack);p<=e+slack;p+=0.5){if(p-out[i-1]>max)continue;const c=line(p-band,p+band)*10+Math.abs(p-e);if(c<bc){bc=c;best=p}}best=Math.round(best*2)/2;out.push(best);cut+=line(best-1,best+1)}
+ const seams1=(n,len,max,band,line)=>{const out=[0];const even=len/n,slack=Math.max(0,(max-even)/2),min=Math.min(even,L+15);let cut=0;// min: no strips too thin to hold a joint
+  for(let i=1;i<n;i++){const e=i*even;let best=e,bc=1e18;for(let p=Math.ceil(e-slack);p<=e+slack;p+=0.5){if(p-out[i-1]>max||p-out[i-1]<min||len-p<min)continue;const c=line(p-band,p+band)*10+Math.abs(p-e);if(c<bc){bc=c;best=p}}best=Math.round(best*2)/2;out.push(best);cut+=line(best-1,best+1)}
   out.push(len);out.cut=cut;return out};
  const seams=(len,max,band,line)=>{const n=Math.ceil(len/max),a=seams1(n,len,max,band,line);if(!a.cut)return a;const b=seams1(n+1,len,max,band,line);return b.cut===0?b:a};
  const xs=B.w>P.w?seams(B.w,maxW,L+3,(a,b)=>cov(a,0,b,B.h)):[0,B.w];
  const ys=B.h>P.h?seams(B.h,maxH,L+3,(a,b)=>cov(0,a,B.w,b)):[0,B.h];
  const tabs=[];
  if(P.dove){
-  const place=(p0,p1,foot)=>{const len=p1-p0,edge=head/2+6;if(len<head+12)return[];const n=Math.max(1,Math.round(len/100)),res=[];
-   for(let k=0;k<n;k++){const e=p0+len*(k+0.5)/n,lo=Math.max(p0+edge,e-len/n/2+head/2),hi=Math.min(p1-edge,e+len/n/2-head/2);let best=e,bc=1e18;for(let c=lo;c<=hi;c+=1){const v=foot(c)*10+Math.abs(c-e);if(v<bc){bc=v;best=c}}if(lo<=hi)res.push(best)}return res};
+  const place=(p0,p1,foot,first=0)=>{const len=p1-p0,edge=head/2+6;if(len<head+12)return[];const n=Math.max(1,Math.round(len/100)),res=[];// heads stay 3 mm apart, or what is between them breaks off
+   for(let k=0;k<n;k++){const e=p0+len*(k+0.5)/n,lo=Math.max(p0+Math.max(edge,first),e-len/n/2+head/2),hi=Math.min(p1-edge,e+len/n/2-head/2);let best=null,bc=1e18;for(let c=lo;c<=hi;c+=1){if(res.length&&c<res[res.length-1]+head+3)continue;const v=foot(c)*10+Math.abs(c-e);if(v<bc){bc=v;best=c}}if(best!=null)res.push(best)}return res};
   for(let i=1;i<xs.length-1;i++)for(let j=0;j<ys.length-1;j++)for(const c of place(ys[j],ys[j+1],c=>cov(xs[i]-2,c-head/2,xs[i]+L+2,c+head/2)))tabs.push({v:true,at:xs[i],c,i,j});
-  for(let j=1;j<ys.length-1;j++)for(let i=0;i<xs.length-1;i++)for(const c of place(xs[i],xs[i+1],c=>cov(c-head/2,ys[j]-2,c+head/2,ys[j]+L+2)))tabs.push({v:false,at:ys[j],c,i,j});
+  // two sockets that meet near a piece's corner would cut the corner off: move the second one clear of the first
+  const clear=(i,j)=>tabs.some(t=>t.v&&t.i===i&&t.j===j&&t.c-head/2<ys[j]+L+4)?L+4+head/2:0;
+  for(let j=1;j<ys.length-1;j++)for(let i=0;i<xs.length-1;i++)for(const c of place(xs[i],xs[i+1],c=>cov(c-head/2,ys[j]-2,c+head/2,ys[j]+L+2),clear(i,j)))tabs.push({v:false,at:ys[j],c,i,j});
  }
  const cuts=(xs.cut||0)+(ys.cut||0);
  return{P,L,head,neck,xs,ys,tabs,cuts,n:(xs.length-1)*(ys.length-1),fits:true};
 }
-const tileName=(i,j)=>String.fromCharCode(65+j)+(i+1);
-function tabPoly(t,L,head,neck,grow,base){ // dovetail on a seam; male side is left (vertical seam) or top (horizontal seam)
- const a=neck/2+grow,b=head/2+grow,s0=t.at+base,s1=t.at+L+grow;
+const tileName=(i,j)=>(j>25?String.fromCharCode(64+Math.floor(j/26)):'')+String.fromCharCode(65+j%26)+(i+1);
+function tabPoly(t,L,head,neck,grow,base){ // dovetail on a seam; male side is left (vertical seam) or top (horizontal seam); every face moves out by grow
+ const k=(head-neck)/2/(L||1),e=neck/2+grow*Math.hypot(1,k),s0=t.at+base,s1=t.at+L+grow,a=e+k*base,b=e+k*(L+grow);
  const pts=[[s0,t.c-a],[s1,t.c-b],[s1,t.c+b],[s0,t.c+a]];return t.v?pts:pts.map(([u,v])=>[v,u])}
 function tileShape(plan,i,j){ // returns {x0,y0,x1,y1, draw(ctx)} in board mm
  const{xs,ys,tabs,L,head,neck}=plan,g=plan.P.gap/2,nx=xs.length-1,ny=ys.length-1;
