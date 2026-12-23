@@ -22,7 +22,8 @@ async function loadImageFile(f,max=4000){
 }
 let openN=0;// photos asked for so far: a slow one must not replace one chosen after it
 $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const n=++openN;$('#stagehint').textContent='Opening the photo…';
- try{const R=await loadImageFile(f);if(n!==openN)return;C.raw=R;openPhoto()}
+ try{const R=await loadImageFile(f);if(n!==openN)return;C.raw=R;openPhoto();
+  if($('#stage').getBoundingClientRect().top>innerHeight*0.6)$('#stage').scrollIntoView({block:'center'})}
  catch(err){console.error(err);if(n!==openN)return;e.target.value='';setView(C.view);toast(/hei[cf]/i.test(f.type+f.name)?'This device can\'t open HEIC photos. Save it as a JPEG and choose that':'Could not open that image')}};
 /* sets up the photo in C.raw for tracing: takes out the lens distortion of the chosen camera first, so the
    plate's homography and the outlines are measured on a photo where straight lines are straight */

@@ -93,8 +93,8 @@ const dirty=new Set();let bsaveT,prefT,prefDirty=false;
 function boardDirty(b){dirty.add(b);clearTimeout(bsaveT);bsaveT=setTimeout(saveDirty,1200)}
 function saveDirty(){clearTimeout(bsaveT);return Promise.all([...dirty].map(saveBoard))}
 function savePrefs(){prefDirty=true;clearTimeout(prefT);prefT=setTimeout(writePrefs,600)}
-async function writePrefs(){clearTimeout(prefT);if(!prefDirty)return;prefDirty=false;if(S.mode==='local'){LS.set('prefs',S.prefs);return}
- const o=copy(S.prefs);try{await inOrder('prefs',()=>S.mode==='disk'?DESK.savePrefs(o):S.prefsDoc.set(o))}catch(e){console.warn(e)}}
+async function writePrefs(){clearTimeout(prefT);if(!prefDirty)return;prefDirty=false;if(S.mode==='local'){if(!LS.set('prefs',S.prefs))toast('This browser\'s storage is full, so the settings were not saved.');return}
+ const o=copy(S.prefs);try{await inOrder('prefs',()=>S.mode==='disk'?DESK.savePrefs(o):S.prefsDoc.set(o))}catch(e){console.warn(e);toast('Settings not saved: '+(e.code||e.message))}}
 function flushSaves(){return Promise.all([saveDirty(),writePrefs()])}
 window.addEventListener('pagehide',flushSaves);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushSaves()});

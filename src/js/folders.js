@@ -20,7 +20,8 @@ function genSources(){const out=[{v:'p',t:`Picked tools (${picks.size})`,ids:[..
  out.push({v:'*',t:`All tools (${S.shapes.length})`,ids:S.shapes.map(s=>s.id)});return out}
 function renderGenSrc(want){const sel=$('#gsrc'),cur=want||sel.value,srcs=genSources();
  sel.innerHTML=srcs.map(o=>`<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');
- sel.value=srcs.some(o=>o.v===cur)?cur:(picks.size?'p':(srcs.length>2?srcs[1].v:'p'));
+ // with nothing picked, start from a folder or all tools rather than an empty choice, unless it was chosen by hand
+ sel.value=srcs.some(o=>o.v===cur)&&(cur!=='p'||picks.size||want==='p')?cur:(picks.size?'p':(srcs.length>2?srcs[1].v:'*'));
  if(!stationTyped)$('#gstation').value=genFolderName();
  $('#generate').disabled=!genIds().length}
 function genSrc(){return genSources().find(o=>o.v===$('#gsrc').value)}
@@ -28,7 +29,7 @@ function genIds(){const o=genSrc();return o?o.ids.filter(id=>S.shapes.some(s=>s.
 function genFolderName(){const o=genSrc();if(!o)return'';if(o.folder)return o.folder;if(o.v==='p'){const fs=new Set(genIds().map(id=>(S.shapes.find(s=>s.id===id)||{}).folder||''));if(fs.size===1)return[...fs][0]}return''}
 function pickChanged(){$('#pickinfo').textContent=picks.size+' tool'+(picks.size===1?'':'s')+' picked.';renderGenSrc(picks.size?'p':undefined)}
 $('#libfolder').onchange=()=>{const v=$('#libfolder').value;libFolder=v==='*'?'*':v===''?'':v.slice(2);renderLib();if(libFolder&&libFolder!=='*')renderGenSrc('f:'+libFolder)};
-$('#gsrc').onchange=()=>{stationTyped=false;renderGenSrc()};
+$('#gsrc').onchange=()=>{stationTyped=false;renderGenSrc($('#gsrc').value)};
 $('#gstation').oninput=()=>{stationTyped=!!$('#gstation').value.trim()};
 $('#pickall').onclick=()=>{for(const s of shownList())picks.add(s.id);renderLib();pickChanged()};
 $('#pickclear').onclick=()=>{picks.clear();renderLib();pickChanged()};

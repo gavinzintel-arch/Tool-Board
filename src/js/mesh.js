@@ -78,7 +78,7 @@ function zoneRings(chains,Z){ // rings with zone set Z on the clockwise (y-down 
  return rings;
 }
 // mm to a 1/8192 mm grid, which an STL's 32-bit numbers hold exactly up to 2 m: points stay apart and straight lines stay exactly straight
-const snap=v=>Math.round(v*8192)/8192;
+const snapMm=v=>Math.round(v*8192)/8192;
 function keepAll(f,idx){ // earcut leaves out points on a straight edge, but the walls meet the face there: split that edge at each one
  const key=i=>f[2*i]+','+f[2*i+1],have=new Set(idx.map(key));
  for(let p=0;p<f.length/2;p++){if(have.has(key(p)))continue;const x=f[2*p],y=f[2*p+1];
@@ -90,8 +90,8 @@ function buildModel(tile){
  if(!tile)tile={x0:0,y0:0,x1:B.w,y1:B.h,draw:x=>{x.fillStyle='#000';x.fillRect(0,0,B.w,B.h)}};
  const ox=tile.x0-2,oy=tile.y0-2,ew=tile.x1-tile.x0+4,eh=tile.y1-tile.y0+4;
  const res=Math.min(6,2600/Math.max(ew,eh)),w=Math.ceil(ew*res),h=Math.ceil(eh*res);
- const cov=[],depth=k=>k?levels[k-1]:0,z=joinCorners(zoneMap(levels,res,w,h,ox,oy,tile,cov).map(k=>k!==OUT&&!depth(k)?0:k),w,h,depth),chains=zoneChains(z,w,h,cov,p=>[snap(p[0]/res+ox),snap(p[1]/res+oy)],1/res);
- const allZ=[T,0,...levels.map(d=>T-d)].filter((v,i,a)=>a.indexOf(v)===i).sort((x,y)=>y-x);const tris=[],H=snap(B.h),Y=y=>H-y;
+ const cov=[],depth=k=>k?levels[k-1]:0,z=joinCorners(zoneMap(levels,res,w,h,ox,oy,tile,cov).map(k=>k!==OUT&&!depth(k)?0:k),w,h,depth),chains=zoneChains(z,w,h,cov,p=>[snapMm(p[0]/res+ox),snapMm(p[1]/res+oy)],1/res);
+ const allZ=[T,0,...levels.map(d=>T-d)].filter((v,i,a)=>a.indexOf(v)===i).sort((x,y)=>y-x);const tris=[],H=snapMm(B.h),Y=y=>H-y;
  const tri=(a,b,c,n)=>{const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;if(nx*n[0]+ny*n[1]+nz*n[2]<0)tris.push(a,c,b);else tris.push(a,b,c)};
  const face=(polys,zv,up)=>{for(const p of polys){const flat=[],holes=[];for(const q of p.outer)flat.push(q[0],Y(q[1]));for(const hl of p.holes){holes.push(flat.length/2);for(const q of hl)flat.push(q[0],Y(q[1]))}
   const idx=keepAll(flat,earcut(flat,holes));for(let i=0;i<idx.length;i+=3){const P=k=>[flat[idx[k]*2],flat[idx[k]*2+1],zv];tri(P(i),P(i+1),P(i+2),[0,0,up])}}};

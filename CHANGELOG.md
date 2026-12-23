@@ -2,6 +2,23 @@
 
 What each release added. Each version's notes are copied onto its GitHub release by `.github/scripts/release-notes.js`, so add a section here (newest first, `## <version>` as in `desktop/package.json`) before a release is merged.
 
+## 1.2.0
+
+Fixes and small improvements from an end-to-end audit of the app.
+
+- **STL files are closed solids** where pockets touch the board edge or each other, or labels overlap pockets. These could leave gaps in the mesh before.
+- **SVG and DXF pockets line up with the board.** They were up to 0.8 mm off, so export them again if you use them. The STL wasn't affected.
+- **Split boards:** dovetail clearance is even on every face, and joints no longer cut loose chips or leave thin strips. If you reprint one piece of a board printed with an older version, its joints fit slightly differently.
+- **Undo and Redo** on the board (Ctrl+Z, Ctrl+Y).
+- **The library backup now includes your boards.** Restore adds what is missing and says what it couldn't read.
+- **Changes are no longer lost** when you close the app or switch boards right after an edit, and the app says so when the browser's storage is full.
+- **Windows app:** renaming a folder by upper or lower case only no longer risks its tools, a missing library folder (an unplugged USB stick) is reported instead of starting an empty library, and damaged files are listed.
+- **Scale:** the app warns when the calibration plate and the background size disagree by more than 2%, and a saved scale correction applies only at the size it was made for.
+- **Capture:** hand edits stay on their tool when you calibrate or move a corner, saving again skips unchanged tools, and names and settings survive slider changes. Custom background sizes no longer count as paper, so tick Ignore shadows for a custom paper size.
+- **Lens calibration** says when no shot reached the edges of the frame, where the correction would be a guess.
+- **Board:** a tool deleted from the library is marked instead of vanishing, Duplicate copies holes and labels, Flip mirrors holes, and a wobbly tap no longer moves a tool.
+- **Phone:** the photo and the new board scroll into view.
+
 ## 1.1.3
 
 - **The panel's frame is no longer traced as tools.** The app finds the lit panel (or paper) in each photo and only traces inside it, shown by a red dashed line.

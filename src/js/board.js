@@ -79,9 +79,10 @@ function placeFree(it){ // find a spot that doesn't overlap bounding boxes
  for(let y=B.margin;y+bh<=B.h-B.margin+0.01;y+=2)for(let x=B.margin;x+bw<=B.w-B.margin+0.01;x+=2){if(others.every(o=>x+bw+gap<=o.x0||x>=o.x1+gap||y+bh+gap<=o.y0||y>=o.y1+gap)){moveItem(it,x-b.x0,y-b.y0);return true}}
  return false}
 $('#arrange').onclick=()=>{ // shelf packing, tallest first, long side horizontal
- const its=B.items.filter(it=>!(it.att&&B.items.some(o=>o.id===it.att)));for(const it of its){if(kindOf(it)!=='tool')continue;const s=shapeOf(it);if(s&&(it.rot%180===0)!==(s.w>=s.h))rotateItem(it,90)}
+ const st=B.items.find(o=>o.station),its=B.items.filter(it=>it!==st&&!(it.att&&B.items.some(o=>o.id===it.att)));for(const it of its){if(kindOf(it)!=='tool')continue;const s=shapeOf(it);if(s&&(it.rot%180===0)!==(s.w>=s.h))rotateItem(it,90)}
  const boxes=its.map(it=>({it,b:groupBox(it)})).sort((a,b)=>(b.b.y1-b.b.y0)-(a.b.y1-a.b.y0));
- const gap=6;let x=B.margin,y=B.margin,rowH=0;let maxW=0;
+ const gap=6;let x=B.margin,y=B.margin,rowH=0;if(st){st.x=B.w/2;st.y=B.margin+st.size*0.6;st.rot=0;y+=st.size*1.2+gap} // the station label stays along the top
+ let maxW=0;
  for(const{it,b}of boxes){const w=b.x1-b.x0,h=b.y1-b.y0;if(x+w>B.w-B.margin&&x>B.margin){x=B.margin;y+=rowH+gap;rowH=0}moveItem(it,x-b.x0,y-b.y0);x+=w+gap;rowH=Math.max(rowH,h);maxW=Math.max(maxW,x-gap)}
  boardChanged()};
 $('#fitboard').onclick=()=>{if(!B.items.length)return;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const it of B.items){const b=itemBox(it);x0=Math.min(x0,b.x0);x1=Math.max(x1,b.x1);y0=Math.min(y0,b.y0);y1=Math.max(y1,b.y1)}

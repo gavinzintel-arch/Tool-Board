@@ -68,3 +68,13 @@ test('saving a newly measured size over a calibrated preset drops the old correc
   assert.equal(el('#bgw').value, 561);
   assert.equal(api.calFactor(), 1, 'not 561 × 1.02');
 });
+
+test('shadows are ignored on named paper sizes only: a custom size can be another light panel', () => {
+  const { api, dom } = load({ names: ['applyPreset', 'S'] });
+  api.S.prefs.userPresets = [{ id: 'u1', name: 'My panel', w: 400, h: 400, user: true }];
+  for (const [id, on] of [['panel', false], ['a4', true], ['letter', true], ['custom', false], ['u1', false]]) {
+    dom.el('#preset').value = id;
+    api.applyPreset(false);
+    assert.equal(dom.el('#shadow').checked, on, id);
+  }
+});

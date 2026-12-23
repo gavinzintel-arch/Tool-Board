@@ -28,7 +28,7 @@ function drawBoard(){
   c.fillStyle='rgba(29,78,216,.18)';c.strokeStyle='#1d4ed8';for(const t of plan.tabs){const q=tabPoly(t,plan.L,plan.head,plan.neck,0,0);c.beginPath();q.forEach((p,k)=>k?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();c.fill();c.stroke()}
   c.fillStyle='#1d4ed8';c.font=`700 ${15/sc}px Inter,sans-serif`;c.textAlign='left';c.textBaseline='top';
   let big=[0,0];for(let j=0;j<plan.ys.length-1;j++)for(let i=0;i<plan.xs.length-1;i++){c.fillText(tileName(i,j),plan.xs[i]+3,plan.ys[j]+3);const w=plan.xs[i+1]-plan.xs[i]+(i<plan.xs.length-2?plan.L:0),h=plan.ys[j+1]-plan.ys[j]+(j<plan.ys.length-2?plan.L:0);big=[Math.max(big[0],w),Math.max(big[1],h)]}
-  info=`Splits into ${plan.xs.length-1} × ${plan.ys.length-1} pieces; the largest is about ${Math.round(big[0])} × ${Math.round(big[1])} mm with its dovetails. Blue lines are the seams.`+(plan.cuts?' A seam passes through a pocket; that is fine to print, or move tools off the blue line to keep them in one piece.':'')}
+  info=`Splits into ${plan.xs.length-1} × ${plan.ys.length-1} pieces; the largest is about ${Math.round(big[0])} × ${Math.round(big[1])} mm with its dovetails. Blue lines are the seams.`+(plan.cuts?' A seam passes through a pocket; that is fine to print, or move tools off the blue line to keep them in one piece.':'')+(plan.P.dove&&!plan.tabs.length?' The pieces are too small for dovetails of this size, so they have no joints.':'')}
  else if(plan)info=`Board fits your ${plan.P.w} × ${plan.P.h} mm bed in one piece.`;
  $('#tileinfo').textContent=info;
  c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle=getComputedStyle(document.body).color;c.font='13px Inter,sans-serif';c.textAlign='left';c.textBaseline='alphabetic';c.fillText(`${B.w} × ${B.h} × ${B.t} mm`,bOff[0],ch-2);
@@ -66,11 +66,13 @@ bcv.addEventListener('pointermove',e=>{const g=rdrag||bdrag;if(!g){rotHover(e);r
  const on=(v,max)=>Math.max(0,Math.min(max,Math.round(v)));moveItem(it,on(g.ox+x-g.sx,B.w)-it.x,on(g.oy+y-g.sy,B.h)-it.y);drawBoard()}); // the centre stays on the board, so it can always be picked up again
 const bEnd=e=>{const g=rdrag||bdrag;if(!g||g.id!==e.pointerId)return;const ch=rdrag||g.moved;bdrag=rdrag=null;if(ch)boardChanged();else drawBoard()};for(const t of['pointerup','pointercancel','lostpointercapture'])bcv.addEventListener(t,bEnd);
 bcv.tabIndex=0;
-bcv.addEventListener('keydown',e=>{if(!B||e.ctrlKey||e.metaKey||e.altKey)return;
+const boardKey=e=>{if(!B||e.ctrlKey||e.metaKey||e.altKey)return;
  if((e.key==='n'||e.key==='N')&&B.items.length&&!bdrag&&!rdrag){e.preventDefault();const n=B.items.length;sel=e.shiftKey?(sel<0?n:sel)-1:sel+1;if(sel<0||sel>=n)sel=e.shiftKey?n-1:0;renderSel();drawBoard();return}
  if(sel<0)return;if(e.key==='Escape'){e.preventDefault();sel=-1;renderSel();drawBoard();return}const it=B.items[sel],st=e.shiftKey?10:1;let h=true;
  if(e.key==='ArrowLeft')moveItem(it,-st,0);else if(e.key==='ArrowRight')moveItem(it,st,0);else if(e.key==='ArrowUp')moveItem(it,0,-st);else if(e.key==='ArrowDown')moveItem(it,0,st);else if(e.key==='r'||e.key==='R')rotateItem(it,e.shiftKey?-90:90);else if(e.key==='['||e.key==='{')rotateItem(it,e.shiftKey?-15:-1);else if(e.key===']'||e.key==='}')rotateItem(it,e.shiftKey?15:1);else if(e.key==='Delete'||e.key==='Backspace')removeSel();else h=false;
- if(h){e.preventDefault();const tag=B.items.includes(it)?'key '+e.key+it.id:'';renderSel();boardChanged(tag)}});
+ if(h){e.preventDefault();const tag=B.items.includes(it)?'key '+e.key+it.id:'';renderSel();boardChanged(tag);if(sel<0&&e.target!==bcv)bcv.focus({preventScroll:true})}};
+bcv.addEventListener('keydown',boardKey);
+$('#selcard').addEventListener('keydown',e=>{if(e.key!=='Escape'&&e.target.matches('button'))boardKey(e)}); // the shortcuts keep working after a button in the panel was pressed
 function removeSel(){const it=B.items[sel];if(!it)return;B.items=B.items.filter(o=>o!==it&&!(it.id&&o.att===it.id));sel=-1;bdrag=rdrag=null}
 const norm180=r=>{r=((r%360)+360)%360;return r>180?r-360:r};
 function renderSel(){const it=B&&B.items[sel];$('#selcard').hidden=!it;if(!it)return;const k=kindOf(it),s=shapeOf(it);
@@ -97,7 +99,7 @@ $('#smode').onchange=()=>{selIt().mode=$('#smode').value;boardChanged()};
 selNum('ssize',3,500,(it,v)=>it.size=v);
 selNum('samt',0.2,100,(it,v)=>it.amt=v);
 $('#flip').onclick=()=>{flipItem(selIt());boardChanged()};
-$('#toollabel').onclick=()=>addLabel();$('#toolhole').onclick=addHole;
+$('#toollabel').onclick=()=>{const t=selIt(),i=B.items.findIndex(o=>o.kind==='label'&&o.att===t.id);if(i<0){addLabel();return}sel=i;renderSel();drawBoard();toast('This tool already has a label. It is selected now')};$('#toolhole').onclick=addHole;
 $('#dup').onclick=()=>{const it=selIt(),c={...it,id:nid(),att:null},own=B.items.filter(o=>it.id&&o.att===it.id);delete c.station;B.items.push(c);sel=B.items.length-1;for(const o of own)B.items.push({...o,id:nid(),att:c.id});if(!placeFree(c))moveItem(c,10,10);renderSel();boardChanged()};
 $('#del').onclick=()=>{removeSel();renderSel();boardChanged()};
 
