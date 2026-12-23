@@ -4,8 +4,6 @@ What each release added. Each version's notes are copied onto its GitHub release
 
 ## 1.2.0
 
-Fixes and small improvements from an end-to-end audit of the app.
-
 - **STL files are closed solids** where pockets touch the board edge or each other, or labels overlap pockets. These could leave gaps in the mesh before.
 - **SVG and DXF pockets line up with the board.** They were up to 0.8 mm off, so export them again if you use them. The STL wasn't affected.
 - **Split boards:** dovetail clearance is even on every face, and joints no longer cut loose chips or leave thin strips. If you reprint one piece of a board printed with an older version, its joints fit slightly differently.
