@@ -25,8 +25,8 @@ function skyline(gs,order,W,gap){ // bottom-left skyline packing of boxes into w
  return{w:uw,h:uh,pos}}
 function packBoard(gap){ // packs every tool (with its holes and labels) and sizes the board to fit
  const st=B.items.find(o=>o.station),m=B.margin;
- const tops=B.items.filter(it=>it!==st&&!(it.att&&B.items.some(o=>o.id===it.att)));if(!tops.length)return false;
- const gs=tops.map(it=>{const b=groupBox(it);return{it,b,w:b.x1-b.x0,h:b.y1-b.y0}});
+ const tops=B.items.filter(it=>it!==st&&!(it.att&&B.items.some(o=>o.id===it.att)));
+ const gs=tops.map(it=>{const b=groupBox(it);return{it,b,w:b.x1-b.x0,h:b.y1-b.y0}}).filter(g=>g.w>=0);if(!gs.length)return false;// a tool deleted from the library has no box: leave it where it is
  const stW=st?labelW(st)+4:0,strip=st?st.size*1.2+Math.max(gap,4):0;
  const P=bedPrefs(),maxW=Math.max(stW,...gs.map(g=>g.w)),sumW=gs.reduce((a,g)=>a+g.w+gap,0);
  const orders=[(a,b)=>b.h-a.h||b.w-a.w,(a,b)=>b.w*b.h-a.w*a.h,(a,b)=>b.w-a.w||b.h-a.h];let best=null;
