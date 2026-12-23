@@ -43,3 +43,17 @@ test('a station label makes room at the top and widens the board if needed', () 
   assert.ok(api.B.w >= api.labelW(st) + 4 + 2 * api.B.margin - 1e-9, 'board is as wide as the label');
   assert.ok(api.itemBox(st).y1 <= api.itemBox(api.B.items[0]).y0 + 1e-9);
 });
+
+test('hiding labels keeps every label: two on one tool, and ones hidden earlier', () => {
+  const { api, t } = setup();
+  const lab = (id, att, text) => ({ id, kind: 'label', text, size: 8, mode: 'recess', amt: 1, x: 150, y: 120, rot: 0, clr: 0, depth: 0, att });
+  api.B.items.push({ ...t, id: 't2' }, lab('l1', 't1', 'one'), lab('l2', 't1', 'note'), lab('l3', 't2', 'custom'));
+  api.hideToolLabels();
+  api.B.items.push(lab('l4', 't1', 'new')); // a label added to one tool while the others are hidden
+  api.hideToolLabels(); api.showToolLabels();
+  assert.deepEqual(Array.from(api.B.items.filter(api.isToolLabel), o => o.text).sort(), ['custom', 'new']);
+  api.B.items.splice(api.B.items.findIndex(o => o.id === 'l4'), 1);
+  api.B.items.push(lab('l1', 't1', 'one'), lab('l2', 't1', 'note'));
+  api.hideToolLabels(); api.showToolLabels();
+  assert.deepEqual(Array.from(api.B.items.filter(api.isToolLabel), o => o.text).sort(), ['custom', 'note', 'one']);
+});

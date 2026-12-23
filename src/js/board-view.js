@@ -16,7 +16,8 @@ function applyBoardLayout(){
 function setBoardLayout(v){S.prefs.boardLayout=v;savePrefs();applyBoardLayout()}
 $('#lyboard').onclick=()=>setBoardLayout('board');
 $('#lyclassic').onclick=()=>setBoardLayout('classic');
-$('#selx').onclick=()=>{sel=-1;renderSel();drawBoard();bcv.focus()};
+$('#selx').onclick=()=>{sel=-1;renderSel();drawBoard();bcv.focus({preventScroll:true})};
+$('#selcard').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();$('#selx').focus();$('#selx').click()}}); // moving the focus first keeps the value being typed
 
 // Distance from the item's centre to its farthest point (with clearance), the same at any angle,
 // so the panel and the handle don't jump while the item turns.
@@ -63,7 +64,7 @@ function drawRotHandle(c){
 function onHandle(e){const it=B&&B.items[sel],h=handlePos(it);if(!h)return false;const r=bcv.getBoundingClientRect();
  const d=Math.hypot(e.clientX-r.left-(bOff[0]+h.x*bScale),e.clientY-r.top-(bOff[1]+h.y*bScale));return d<=(e.pointerType==='touch'?22:13)}
 function rotDown(e){if(!onHandle(e))return false;const it=B.items[sel],[x,y]=bPt(e);
- rdrag={a0:Math.atan2(y-it.y,x-it.x),r0:it.rot};bcv.setPointerCapture(e.pointerId);e.preventDefault();drawBoard();return true}
+ rdrag={id:e.pointerId,a0:Math.atan2(y-it.y,x-it.x),r0:it.rot};bcv.setPointerCapture(e.pointerId);e.preventDefault();drawBoard();return true}
 function rotMove(e){const it=B.items[sel];if(!it){rdrag=null;return}const[x,y]=bPt(e);
  let t=rdrag.r0+(Math.atan2(y-it.y,x-it.x)-rdrag.a0)*180/Math.PI;t=e.shiftKey?Math.round(t/15)*15:Math.round(t);
  const da=norm180(t-it.rot);if(da){rotateItem(it,da);renderSel()}drawBoard()}

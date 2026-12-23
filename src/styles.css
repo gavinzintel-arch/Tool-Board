@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0b0b);--ink:light-dark(#0b0b0b,#f2f2f2);--mute:light-dark(#5c5c5c,#a3a3a3);--line:light-dark(#dedede,#2c2c2c);--panel:light-dark(#f5f5f5,#151515);--mint:#b8f5d0;--mintink:light-dark(#0b0b0b,#b8f5d0);--warn:#e0483e}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0b0b);--ink:light-dark(#0b0b0b,#f2f2f2);--mute:light-dark(#5c5c5c,#a3a3a3);--line:light-dark(#dedede,#2c2c2c);--panel:light-dark(#f5f5f5,#151515);--mint:#b8f5d0;--mintink:light-dark(#0b0b0b,#b8f5d0);--warn:light-dark(#c5352b,#e0483e)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -39,6 +39,7 @@ button:disabled{opacity:.4;cursor:default}
 .stagebar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .seg{display:inline-flex;border:1px solid var(--ink);border-radius:8px;overflow:hidden}
 .seg button{border:0;border-radius:0;min-height:40px}
+.seg button:focus-visible{outline-offset:-4px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .empty{color:#bbb;position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;font-size:16px;pointer-events:none}
 .found{display:grid;gap:8px}
@@ -71,7 +72,7 @@ button:disabled{opacity:.4;cursor:default}
 @media(max-width:860px){.libtop{grid-template-columns:minmax(0,1fr)}}
 .blist .fold{font-size:12px;color:var(--mute);font-weight:600;margin:6px 0 0}
 .lcard .row button{flex:1 1 auto}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0b0b0b;color:var(--mint);padding:10px 16px;border-radius:10px;font-size:15px;z-index:9;max-width:90vw}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0b0b0b;color:var(--mint);padding:10px 16px;border-radius:10px;font-size:15px;z-index:9;max-width:90vw;pointer-events:none}
 .warn{color:var(--warn);font-size:14px}
 .blist{display:grid;gap:6px;max-height:280px;overflow:auto}
 .blist button{text-align:left;font-weight:500;display:flex;justify-content:space-between;gap:8px}
@@ -131,6 +132,6 @@ code{overflow-wrap:anywhere}
  .bview #selcard .hint{display:none}
 }
 .bview #selcard input[type=number],.bview #selcard input[type=text],.bview #selcard select{min-height:36px;padding:5px 8px}
-.bview #selcard [data-rot]{flex:1 1 0;padding:4px 2px}
+.bview #selcard button.sm[data-rot]{flex:1 1 0;padding:4px 2px}
 .bview #selcard .hint{font-size:12px;line-height:1.4}
 @media(max-width:860px){.bview:has(#selcard:not([hidden])){padding-bottom:42vh}}
