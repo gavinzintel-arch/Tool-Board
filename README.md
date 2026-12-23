@@ -18,16 +18,16 @@ There is no server. All three work without an account.
 
 ### Windows desktop app (portable .exe)
 
-1. Open the [latest release](https://github.com/gavinzintel-arch/Tool-Board/releases/latest) and, under **Assets**, download **Tool-Board-Maker-<version>-portable.exe**. Test versions are published as betas: they're marked **Pre-release** on the [releases page](https://github.com/gavinzintel-arch/Tool-Board/releases) and aren't the latest release until a final version follows.
+1. Open the [latest release](https://github.com/gavinzintel-arch/Tool-Board/releases/latest) and, under **Assets**, download `Tool-Board-Maker-<version>-portable.exe`. Test versions are published as betas: they're marked **Pre-release** on the [releases page](https://github.com/gavinzintel-arch/Tool-Board/releases) and aren't the latest release until a final version follows.
 2. Put the `.exe` in its own folder that you can write to, such as `Documents\Tool Board Maker`, the Desktop or a USB stick (not straight into `Program Files`).
 3. Double-click it. It's a single file and doesn't install anything.
 4. The `.exe` isn't code-signed, so the first time Windows SmartScreen may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
 Your shapes, tool photos, boards and settings are saved in a `Tool Board Maker Data` folder that appears next to the `.exe`. To move to another PC, or to back up, copy the `.exe` and that folder together. While it runs, it unpacks itself into the Windows temp folder.
 
-If you'd rather install it with a Start menu shortcut, download **Tool-Board-Maker-Setup-<version>.exe** from the same release instead. The installed version keeps its library in `Documents\Tool Board Maker`.
+If you'd rather install it with a Start menu shortcut, download `Tool-Board-Maker-Setup-<version>.exe` from the same release instead. The installed version keeps its library in `Documents\Tool Board Maker`.
 
-The desktop app works offline. Exports (STL, SVG, DXF and the library backup) open a normal **Save as** window, starting in the library's `exports` folder. **Copy DXF** becomes **Save DXF** and writes a `.dxf` file.
+The desktop app works offline. Exports (STL, SVG, DXF and the library backup) open a normal **Save as** window. It starts in the library's `exports` folder the first time, and after that in the folder you last saved to. **Copy DXF** becomes **Save DXF** and writes a `.dxf` file.
 
 ### Installable app (phone, tablet or computer)
 
@@ -38,7 +38,7 @@ The desktop app works offline. Exports (STL, SVG, DXF and the library backup) op
    - **Windows, Mac or Linux (Chrome or Edge):** the install icon at the right end of the address bar.
 3. Open it from your home screen or app list.
 
-It opens in its own window with no browser bars and works offline, including the 3D preview. On a phone, **Choose the photo** on the Capture tab offers the camera, so you can photograph the tools on the light panel and trace them on the spot. Updates arrive the next time you open it with a connection.
+It opens in its own window with no browser bars and works offline, including the 3D preview. On a phone, the file button in the **Photo** card on the Capture tab offers the camera, so you can photograph the tools on the light panel and trace them on the spot. Updates arrive the next time you open it with a connection; on a slow one it opens the saved copy after 4 seconds.
 
 To try it locally, serve the folder over HTTP (an installable app can't run from a `file://` address), for example `python3 -m http.server` in the repository root and then open <http://localhost:8000/app/>.
 
@@ -61,11 +61,13 @@ Download `index.html` from this repository (or open the live version as a Claude
   | `images\<name>_<id>.jpg` | A colour photo of each tool, cropped from the straightened picture when the shape was saved. It is shown on the shape's Library card and deleted with the shape. |
   | `boards\<id>.json` | One file per board layout. |
   | `prefs.json` | Settings: background presets, calibration, camera profiles (lens calibration), defaults, print bed. |
-  | `exports\` | Default place for exported STL, SVG and DXF files. |
+  | `exports\` | First place offered for exported STL, SVG and DXF files. |
+
+  If the library folder can't be found (for example an unplugged USB stick), the app asks whether to try again or use the default folder this time. Files it can't read are skipped and listed, and a damaged `prefs.json` is kept as `prefs.unreadable.json`.
 
   To back up, copy the whole folder. To move the library (for example to OneDrive, Dropbox or a network drive so two PCs share it), choose **Change folder…**: an empty folder gets a copy of the current library, and a folder that already has a library is opened as it is. Don't run the app on two PCs against the same folder at the same moment.
 - **As a Claude artifact:** shapes, boards and settings are saved to your Claude account, so they follow you between devices. Anything saved in the browser before account storage loaded is copied across automatically.
-- **Browser version and installable app:** they are saved in the browser's `localStorage` (keys starting with `tbm.`) on that device. Clearing site data, or uninstalling the app, removes them, so use **Back up library (.json)** on the Library tab to keep a copy, and **Restore** to load it back. A backup made here restores into the desktop app too, and the other way round. Tool photos are kept only by the desktop app.
+- **Browser version and installable app:** they are saved in the browser's `localStorage` (keys starting with `tbm.`) on that device. Clearing site data, or uninstalling the app, removes them, so use **Back up library (.json)** on the Library tab to keep a copy, and **Restore** to load it back. A backup made here restores into the desktop app too, and the other way round. **The backup holds your shapes (with their folders), boards and cameras,** not tool photos or other settings such as background presets and saved scale corrections. If the browser's storage fills up, the app says so and keeps the unsaved work open so you can back it up. Tool photos are kept only by the desktop app, where copying the library folder backs up everything.
 
 ## Files in this repository
 
@@ -79,7 +81,8 @@ Download `index.html` from this repository (or open the live version as a Claude
 | `tests/` | Automated tests: `unit/` (one file per module, in Node) and `e2e/` (the built pages in Chromium and the desktop app in Electron). |
 | `package.json` | Only for the tests (Playwright). The app itself has no npm dependencies. |
 | `sw.template.js` | The offline cache (service worker) for the installable app. `build.py` stamps a version into it and writes `app/sw.js`. |
-| `.github/workflows/` | `pages.yml` publishes `app/` to GitHub Pages; `desktop.yml` builds the Windows `.exe` files and publishes them as a release; `tests.yml` runs the tests on every pull request and push to `main`. |
+| `.github/workflows/` | `pages.yml` publishes `app/` to GitHub Pages; `desktop.yml` builds the Windows `.exe` files and publishes them as a release; `tests.yml` runs the tests on every pull request and push to `main`; `release-notes.yml` copies the notes in `CHANGELOG.md` onto the GitHub releases (with `.github/scripts/release-notes.js`). |
+| `CHANGELOG.md` | What each version changed. |
 | `calibration-plate/` | The calibration plate's STL, ready to print. The app can also export it. |
 | `docs/` | [`lens-calibration.md`](docs/lens-calibration.md), the step-by-step guide to setting up a new camera, with a diagram of every shot in `lens-shots/`. `make-shot-diagrams.js` redraws those diagrams from the app's own code. |
 | `vendor/earcut/` | [earcut](https://github.com/mapbox/earcut) 2.2.4 by Mapbox (ISC license), used to triangulate polygons for the STL. |
@@ -114,6 +117,7 @@ The script is split into modules in `src/js/`, one per part of the app. `build.p
 | `presets.js` | Background size presets and scale calibration. |
 | `calplate.js` | The calibration plate: its STL, and finding one or several plates in a photo (hole centres and the fitted homography). |
 | `lens.js` | Lens calibration maths: the distortion model, fitting it to plate photos, correcting a photo, and the guided shot list with its checks and diagrams. |
+| `reflective.js` | Shiny tools: spotting a reflective tool, tracing the outer edge of its grey halo, and filling grey notches in matte tools. |
 | `capture.js` | Capture tab: loading a photo, taking out the lens distortion, finding the background corners, straightening, tracing the tools, saving outlines. |
 | `cameras.js` | Cameras tab: the camera library, the camera picker on the Capture tab, and the quick and guided calibration steps. |
 | `library.js` | Library tab: tool cards, search, backup and restore. |
@@ -141,15 +145,15 @@ npm run test:unit                        # Node only, a few seconds
 npm run test:e2e                         # the built pages in Chromium
 ```
 
-`tests/unit/` has a test file for each module. They load the modules from `src/js/` into Node with a stand-in for the page, so they test the source directly, without building. `tests/e2e/` opens the built `index.html` and `app/index.html` in Chromium and runs a whole job: a generated photo of tools on a light panel is traced at true size, saved to the library, packed into a board and exported as a watertight STL; a board bigger than the print bed is tiled; the desktop app's storage is checked with a stand-in library folder; and the installable app is checked to work offline. `tests/e2e/desktop.test.js` starts the real desktop app in Electron (after `npm ci` in `desktop/`; on Linux without a display, run it under `xvfb-run`) and is skipped if Electron is not installed.
+`tests/unit/` has test files for most modules, plus the desktop app's library folder and the release notes; the Capture and Cameras tabs, the board drawing and the 3D preview are covered by `tests/e2e/`. The unit tests load the modules from `src/js/` into Node with a stand-in for the page, so they test the source directly, without building. `tests/e2e/` opens the built `index.html` and `app/index.html` in Chromium and runs a whole job: a generated photo of tools on a light panel is traced at true size, saved to the library, packed into a board and exported as a watertight STL; a board bigger than the print bed is tiled; the desktop app's storage is checked with a stand-in library folder; and the installable app is checked to work offline. `tests/e2e/desktop.test.js` starts the real desktop app in Electron (after `npm ci` in `desktop/`; on Linux without a display, run it under `xvfb-run`) and is skipped if Electron is not installed.
 
 ### Windows desktop app
 
 The desktop app is [Electron](https://www.electronjs.org) wrapped around `app/index.html`. When it runs inside the desktop app, the page finds `window.tbmDesktop` (set up by `desktop/preload.js`) and switches its storage from the browser to the library folder.
 
-GitHub builds it for you: the **Windows desktop app** workflow runs on every pull request and push that touches the app, and the `.exe` files can be downloaded from the run's **Artifacts**. A push to `main` also publishes them as a release tagged with the `version` in `desktop/package.json`; raise that number for each new release.
+GitHub builds it for you: the **Windows desktop app** workflow runs on every pull request and push that touches the app, and the `.exe` files can be downloaded from the run's **Artifacts**. A push to `main` also publishes them as a release tagged with the `version` in `desktop/package.json`, but only when that version is new: one that is already released is left as it is, so raise the number for each release.
 
-To build or run it yourself (Node.js 20 or newer):
+To build or run it yourself (Node.js 22.12 or newer):
 
 ```sh
 python3 build.py
@@ -174,9 +178,11 @@ The most accurate way to set the scale is a **calibration plate**: a flat, opaqu
 3. **Check it** with calipers: the centres of the corner holes should be 120 mm apart on the long side and 80 mm on the short side. The app trusts these distances, so the plate is only as accurate as your printer's XY axes.
 4. **Use it:** lay the plate in a corner of the panel, clear of the tools, and leave it there for every photo. Either side can face up, and it can lie at any angle.
 
-When a photo is opened, the app looks for the plate. If it finds it, the Capture tab says so (for example *Plate found: 35 holes, fitted to within 0.02 mm*), the holes are circled in red in the photo view, and the plate is outlined in blue in the straightened view. The scale and the straightening then come from the plate's hole centres, and the corner handles only mark the area to trace. Glow from the panel makes each hole look bigger but leaves its centre where it is, so glow doesn't change the scale. The plate is never traced as a tool. A saved **Calibrate scale** correction is not applied to photos with the plate in them.
+When a photo is opened, the app looks for the plate. If it finds it, the Capture tab says so (for example *Plate found: 35 holes, fitted to within 0.02 mm*), the holes are circled in red in the photo view, and the plate is outlined in blue in the straightened view. The scale and the straightening then come from the plate's hole centres, and the corner handles only mark the area to trace. Glow from the panel makes each hole look bigger but leaves its centre where it is, so glow doesn't change the scale. While the plate is in use it is never traced as a tool. A saved **Calibrate scale** correction is not applied to photos with the plate in them.
 
-To go back to the corner handles, untick **Use the plate when it's in the photo**. Photos without the plate work as before.
+To go back to the corner handles, untick **Use the plate when it's in the photo** (the plate is then traced like any other dark object, so untick its outline before saving). Photos without the plate work as before.
+
+If the plate and the background size disagree by more than 2%, the app says so under **Calibration plate**. One of the two is wrong: check the plate with calipers and measure the lit area.
 
 ### Lens calibration and the camera library (once per camera)
 
@@ -185,34 +191,37 @@ The plate fixes scale and perspective, but not the lens's own bending of straigh
 - **Quick: one photo, several plates** is for a camera on a fixed mount. Lay four to six plates flat on the panel, one in each corner of the camera's view and one in the middle, and take one photo.
 - **Guided: 12 photos, one plate** is for a handheld camera or phone. The app shows a picture of each shot (corners, edges, tilted, close-up) and checks each photo as you add it, saying what to fix if it isn't right.
 
-Then press **Calibrate**, check the average error (under about 1 pixel is good), name the camera and **Save camera**. The full walk-through, with a diagram of every shot, is in **[docs/lens-calibration.md](docs/lens-calibration.md)**.
+Then press **Calibrate**, check the average error (under about 1 pixel is good), name the camera and **Save camera**. If the result says it's not reliable near the edges, add shots in the corners it names first. The full walk-through, with a diagram of every shot, is in **[docs/lens-calibration.md](docs/lens-calibration.md)**.
 
 ### 1. Capture a tool
 
 1. **Set up the shot.** Lay the tools flat on the light panel or on a sheet of paper. Shoot straight down from as far away as you can and zoom in a little, so tall tools don't look bigger than they are. The whole white area must be in the frame.
 2. **Pick the background size** under *White background size*:
-   - **Light panel:** 550 × 550 mm (the measured lit area of the panel). This is the default.
+   - **Light panel:** 550 × 550 mm. This is the default. If your panel is a different size, measure only the lit area, edge to edge, type the numbers in while **Light panel** is picked and press **Save as preset**, which updates the Light panel preset. Without the calibration plate this size sets the scale, so a panel that is really 570 mm makes every tool about 3.5% too small.
    - **Paper:** Letter, Legal, Tabloid, A4 and A3.
-   - **Custom:** type a width and height and press **Save as preset**. For a light panel, measure only the lit area, edge to edge.
-3. **Choose the photo.** Under **Camera used**, pick the camera that took it if you've calibrated it (see above). If the calibration plate is in the photo, the app uses it to set the scale (see above). The app finds the four corners of the white area by itself. If a handle is off, drag it onto the corner; a zoom view helps place it exactly. **Auto-find corners** runs the search again.
+   - **Custom:** for any other background, pick **Custom size**, type a width and height and press **Save as preset**. For another light panel, use a custom size too, or change the Light panel preset. **Ignore shadows (paper)** stays off for custom sizes, so tick it if yours is paper.
+3. **Choose the photo** with the file button in the **Photo** card. Under **Camera used**, pick the camera that took it if you've calibrated it (see above). If the calibration plate is in the photo, the app uses it to set the scale (see above). The app finds the four corners of the white area by itself. If a handle is off, drag it onto the corner; a zoom view helps place it exactly. **Auto-find corners** runs the search again.
 4. **Check the outlines.** The straightened view shows the photo at true scale with each traced tool. Adjust if needed:
    - **Darkness cut-off** / **Auto cut-off:** how dark a pixel must be to count as tool.
-   - **Ignore shadows (paper):** turns on by itself for paper sizes. Tool shows in green and ignored shadow in orange. If a shadow still gets in, slide the cut-off left until orange covers it.
+   - **Ignore shadows (paper):** turns on by itself for Letter, Legal, Tabloid, A4 and A3; tick it yourself for a custom paper size. Tool shows in green and ignored shadow in orange. If a shadow still gets in, slide the cut-off left until orange covers it.
    - **Edge smoothing**, **Ignore border** and **Smallest part:** fill in small nicks in what counts as tool, and ignore the background's border and specks.
    - **Panel edge:** only the lit panel (or the paper) is traced, marked by a red dashed line, so the panel's frame is ignored even where the corner handles take some of it in. **Ignore border** keeps that far in from the lit edge. An outline that touches the edge is skipped, because it's the frame or something hanging off the panel; the list says how many were skipped, and **Show them** adds them back, unticked.
    - **Outline smoothness:** how much the traced line itself is smoothed (0.5 mm by default). The outline is traced between pixels from the photo's shading, so it doesn't step from pixel to pixel, and the smoothing doesn't make it bigger or smaller. Raise it if a pocket wall still looks rippled; lower it if sharp corners get too round. It applies to outlines you capture from now on, so to smooth a tool already in the library, capture it again.
    - **Default clearance (offset)** and **Default pocket depth:** starting values for new shapes. Both can be changed per tool later.
-5. **Calibrate the scale (recommended once per background, if you don't use the calibration plate).** Each outline shows its tip-to-tip length. Type the tool's real length into **Real length** and press **Calibrate scale**. Every outline is corrected, and the correction is saved for that background preset, so later photos on the same background use it too. Measure the straight-line distance between the two points farthest apart (for a wrench, end to end).
-6. **Fix an outline by hand.** Above the straightened view, pick **Add** or **Erase** and paint over the picture with the brush (1 to 15 mm) to add a missed part or remove something extra; the outline is retraced after each stroke. **Undo** takes back the last stroke and **Clear edits** all of them; **Tick** goes back to tapping outlines. Edits stay with the photo until you open another.
+5. **Calibrate the scale (recommended once per background, if you don't use the calibration plate).** Each outline shows its tip-to-tip length. Type the tool's real length into **Real length** and press **Calibrate scale**. Every outline is corrected, and the correction is saved for that background preset, so later photos on the same background use it too. It belongs to the size it was made at: if you type a different size, calibrate again. Measure the straight-line distance between the two points farthest apart (for a wrench, end to end).
+6. **Fix an outline by hand.** Above the straightened view, pick **Add** or **Erase** and paint over the picture with the brush (1 to 15 mm) to add a missed part or remove something extra; the outline is retraced after each stroke. **Undo** takes back the last stroke and **Clear edits** all of them; **Tick** goes back to tapping outlines. Edits stay on the tool when you calibrate or move the corners; choosing another photo or camera clears them.
 7. **Shiny tools and clearance.** A polished or chrome tool mirrors the panel along its sides, so its edge shows as a grey halo and the outline lands inside the real edge, making the pocket too small. Under each outline, **Shiny tool** traces the outer edge of the halo instead and fills the bright streaks. The app ticks it for tools that look reflective and marks them **Looks reflective**; untick it if the guess is wrong, and watch the outline change in the picture. It isn't offered with **Ignore shadows (paper)**. Each outline also has its own **Clearance** slider, which starts at the default. If a tool still comes out tight, dulling it for the photo (painter's tape or a matte spray) also helps.
-8. **Save.** Tap outlines in the picture to tick or untick them, name each one, and press **Save checked to library**. The library keeps the exact traced outline; clearance is added only when the shape is placed on a board.
+8. **Save.** Tap outlines in the picture to tick or untick them, name each one, and press **Save checked to library**. The library keeps the exact traced outline; clearance is added only when the shape is placed on a board. Pressing it again skips shapes that haven't changed.
 
 ### 2. Manage the library
 
 The Library tab shows every saved shape at real size, with its length, clearance and pocket depth.
 
-- **Fix size:** type a shape's real length and press **Fix size** to rescale it without taking a new photo. Use this for shapes captured before calibration.
-- **Folders:** group tools, for example one folder per station or workcell. Type a folder name on a shape's card, or tick **Pick** on several cards, type a name under **Move picked tools to folder** and press **Move**. A new name makes a new folder; a blank name takes the tools out of their folder. **Show** filters the library to one folder, and **Rename** renames the folder shown. You can also type a folder next to **Save checked to library** on the Capture tab to save new shapes straight into it. In the desktop app each folder is a real subfolder of `shapes`; in the browser and installable app it is stored with each shape and included in the library backup.
+- **Fix size:** type a shape's real length and press **Fix size** to rescale it without taking a new photo. Use this for shapes captured before calibration. Boards that already use the shape change with it, so check their layout and warnings afterwards.
+- **Clearance** and **Depth** on a card are starting values for the next time the shape is placed. Tools already on a board keep their own; change those on the Board tab.
+- **Delete** says how many boards use the shape. On those boards the tool is marked **Deleted tool** and gets no pocket until you remove it or restore the shape from a backup.
+- **Folders:** group tools, for example one folder per station or workcell. Type a folder name on a shape's card, or tick **Pick** on several cards, type a name under **Move picked tools to folder** and press **Move**. A new name makes a new folder; a blank name takes the tools out of their folder. **Show** filters the library to one folder, and **Rename** renames the folder shown (onto an existing name, it asks for a second tap and then merges the two). You can also type a folder next to **Save checked to library** on the Capture tab to save new shapes straight into it. In the desktop app each folder is a real subfolder of `shapes`; in the browser and installable app it is stored with each shape and included in the library backup.
+- **Back up library (.json)** and **Restore:** save the shapes, boards and cameras to a file and load them back. Tool photos and other settings aren't included (see [Where your data is stored](#where-your-data-is-stored)). Restoring adds what is missing and never changes what is already there.
 
 ### 3. Auto-generate a board
 
@@ -223,7 +232,7 @@ On the Library tab, **Auto-generate a board** builds a complete board in one ste
 3. **Name label under each tool:** on or off, with style (recessed or raised) and text height.
 4. **Finger holes:** a round hole or a slot, or none, and its width. Each hole is placed at the tool's balance point, across its top edge, so a finger can get under the tool. It is attached to the tool and moves with it.
 5. **Space between tools**, **Edge margin** and **Thickness**.
-6. Press **Generate board**. Each tool is turned so its long side is horizontal, the tools are packed tightly, and the board is sized to fit them, preferring a size that fits the print bed in one piece. The new board opens on the Board tab, named after the station label, and can be edited like any other.
+6. Press **Generate board**. Each tool is turned so its long side is horizontal, the tools are packed tightly, and the board is sized to fit them, preferring a size that fits the print bed in one piece. It never stands a tool upright to make it fit, so a board can come out a few millimetres over the bed and be split: turn a tool 90° and press **Pack & size board** to try again. The new board opens on the Board tab, named after the station label, and can be edited like any other.
 
 On the Board tab, the **Board labels** card works on every board:
 
@@ -231,30 +240,30 @@ On the Board tab, the **Board labels** card works on every board:
 - **Station / workcell label** adds or removes the station label and edits its text. Adding it makes room along the top edge if needed.
 
 **Pack & size board** re-packs the tools on the current board (with their holes and labels) and resizes the board to fit, for example after adding tools or turning labels on.
-- **Back up library (.json)** and **Restore:** save and reload the whole library as a file.
 
 ### 4. Design the board
 
 1. **Board settings:** name, width, height, thickness and edge margin. **New board** and **Delete board** manage several saved boards.
-2. **Add tools** from the library list. Drag them into place, or use **Auto-arrange**, then **Shrink board to fit**.
+2. **Add tools** from the library list. Drag them into place, or use **Auto-arrange**, then **Shrink board to fit**. **Auto-arrange** keeps the board's width and lays the tools in rows under the station label. **Pack & size board** usually gives a tighter board.
 3. **Select a tool** to edit it. In **Board view** (the default, chosen at the top right of the board) its settings open in a panel right beside it on the board, and on a phone as a sheet along the bottom of the screen, so the board stays in sight while you change them. On a computer the board also stays on screen while you scroll the cards on the left. Press **Done** or `Esc` to close the panel. **Classic** keeps the original layout, with the settings at the bottom of the left column; the choice is remembered.
    - **Turn handle (Board view):** drag the round handle above the selected tool around it to turn it, 1° at a time, or 15° steps with Shift held.
    - **Sinks into board:** pocket depth for that tool. Each tool, hole and slot has its own depth, capped so at least 1 mm of floor remains.
    - **Rotation:** −90°, −15°, −1°, +1°, +15°, +90° buttons, a slider, or an exact angle.
-   - **Clearance mm**, **Flip**, **Duplicate** and **Remove**.
+   - **Clearance mm**, **Flip** (mirrors attached finger holes too), **Duplicate** (copies attached holes and labels) and **Remove**.
+   - **Undo** and **Redo** above the board take back changes to the open board, up to 100 steps, until you close the app.
 4. **Finger holes and slots:** choose **Round hole** or **Slot**, set the width (and length for a slot), and press **Add finger hole**. If a tool is selected first, the hole is attached to it and moves and rotates with it.
-5. **Labels:** select a tool and press **Add name label**, or type text and press **Add label**. Labels can be **Recessed** into the board or **Raised** above it, with their own text height and depth. Keep text about 6 mm tall or more so the letters print cleanly.
-6. **Print bed:** set the bed width and depth (default 325 × 325 mm), turn **Dovetail joints between pieces** on or off, and set **Joint clearance** (0.3 mm to start) and **Dovetail size**. When the board is bigger than the bed, blue seam lines and dovetails appear, and each piece is named A1, A2, B1 and so on. Seams and dovetails are moved away from pockets where there is room. If a seam still crosses a pocket, the app warns you, and you can drag the tool off the blue line.
+5. **Labels:** select a tool and press **Add name label** (if it already has one, that label is selected instead), or type text and press **Add label**. Labels can be **Recessed** into the board or **Raised** above it, with their own text height and depth. Keep text about 6 mm tall or more so the letters print cleanly.
+6. **Print bed:** set the bed width and depth (default 325 × 325 mm), turn **Dovetail joints between pieces** on or off, and set **Joint clearance** (0 to 1.5 mm, 0.3 mm to start; the gap on every face of the joint) and **Dovetail size** (6 to 40 mm). When the board is bigger than the bed, blue seam lines and dovetails appear, and each piece is named A1, A2, B1 and so on. Seams and dovetails are moved away from pockets where there is room. If a seam still crosses a pocket, the app warns you, and you can drag the tool off the blue line.
 
-**Keyboard shortcuts on the Board tab:** arrow keys nudge 1 mm (Shift for 10 mm), `[` and `]` rotate 1° (Shift for 15°), `R` rotates 90°, `Delete` removes the selection, `Esc` closes the selected tool's panel.
+**Keyboard shortcuts on the Board tab:** arrow keys nudge 1 mm (Shift for 10 mm), `[` and `]` rotate 1° (Shift for 15°), `R` rotates 90°, `Delete` removes the selection (with its attached holes and labels), `Esc` closes the selected tool's panel. `N` and `Shift+N` select the next or previous item, and `Ctrl+Z` and `Ctrl+Y` undo and redo. Except for undo and redo, they work while the board or a button in the tool's panel has the focus.
 
 In the board view, the shaded area is the pocket including clearance and the dark line is the traced tool. Pockets that overlap merge into one cavity.
 
 ### 5. Export
 
 - **Export STL:** a binary STL of the board, in millimetres, with a 3D preview. A board that fits the bed exports as one STL. A board split into pieces exports as one `.zip` with an STL per piece, named after the piece.
-- **Export SVG (1:1):** the outlines at true size. Print it at 100% scale and lay the tools on it to check the fit before printing the board.
-- **Copy DXF:** copies a DXF of the outlines (units: mm) to the clipboard. Paste it into a text file named `board.dxf`. It is a copy button rather than a download because the Claude artifact viewer doesn't allow `.dxf` downloads.
+- **Export SVG (1:1):** the outlines at true size. Print it at 100% scale and lay the tools on it to check the fit before printing the board. Labels show as dashed boxes, not letters, and the seams of a split board aren't drawn.
+- **Copy DXF:** copies an R12 DXF of the board and pocket outlines (units: mm, without labels or seams) to the clipboard. Paste it into a text file named `board.dxf`. It is a copy button rather than a download because the Claude artifact viewer doesn't allow `.dxf` downloads.
 
 ## Features
 
@@ -266,7 +275,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 - **Scale calibration:** correct the scale from one tool's known length, saved per background.
 - **Auto-generate:** a board from a folder or any picked tools, packed and sized to fit, with finger holes, an on/off switch for all name labels, and a station or workcell label.
 - **Tool folders:** group shapes by station or workcell; real subfolders in the desktop app.
-- **Shape library:** exact traced outlines at real size, with per-shape clearance and pocket depth, **Fix size** rescaling, and JSON backup and restore.
+- **Shape library:** exact traced outlines at real size, with per-shape clearance and pocket depth, **Fix size** rescaling, and JSON backup and restore of shapes, boards and cameras.
 - **Three versions:** browser, installable offline app for phones and desktops, and a Windows `.exe` that keeps the library, boards and tool photos as files in a folder.
 - **Board layout:** drag, 1° rotation, flip, duplicate, auto-arrange and shrink to fit.
 - **Per-tool pocket depth**, capped to leave at least 1 mm of floor.
@@ -301,6 +310,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 - **Tall tools look bigger** if the camera is close, because their top surface is nearer the lens. Shoot from as far away as possible and zoom in.
 - **Without the calibration plate, the scale depends on the corner handles** sitting exactly on the corners of the white area, particularly on the square light panel.
 - **Lens distortion is corrected only for a calibrated camera.** Without one, phone cameras bend straight lines slightly near the edges of the frame, so tools far from the plate can be off by a fraction of a percent. Calibrate the camera on the Cameras tab, or shoot from farther away with a little zoom. A camera profile fits photos of the same shape as its calibration photos; changing zoom or lens needs a new calibration. A quick (one-photo) calibration holds only for that camera position. The plate sits about 1 mm lower than the middle of a typical tool's edge, which matters only if the camera is close.
+- **The backup file doesn't include tool photos or settings** such as background presets. The desktop app's library folder holds everything.
 - **Shapes keep the scale they were saved with.** Changing a preset or calibrating later doesn't change shapes already in the library; use **Fix size** for those.
 - **Shadows on paper** are reduced but can still creep in under hard, low-angle light. Soft, overhead light from more than one direction works best.
 - **Seams can cross pockets** when a board is too crowded for the seam to move clear. The app warns when this happens.
@@ -314,6 +324,7 @@ In the board view, the shaded area is the pocket including clearance and the dar
 
 Each release's notes are also on its [GitHub release](https://github.com/gavinzintel-arch/Tool-Board/releases), copied from [CHANGELOG.md](CHANGELOG.md).
 
+- **1.2.0:** fixes from an end-to-end audit: closed STL solids and stronger tile joints, SVG and DXF pockets lined up with the board, no lost edits, boards in the backup file, and safer library files on Windows. Adds undo and redo on the board, and a warning when the calibration plate and the background size disagree.
 - **1.1.3:** the panel's frame is no longer traced as tools. Only the lit panel (or paper) is traced, found in each photo, and outlines that touch its edge are skipped, with a **Show them** button to bring them back. Shiny parts on a matte tool (such as a box cutter's metal nose) no longer leave a notch: grey gaps up to 12 mm wide in an outline are filled. **Add** and **Erase** brushes on the straightened view fix an outline by hand, with **Undo** and **Clear edits**.
 - **1.1.2:** shiny tools. A polished tool mirrors the light panel along its sides, which showed as a grey halo and made its outline (and pocket) too small. Each found outline now has a **Shiny tool** setting that traces the outer edge of the halo and fills highlight streaks; the app ticks it for tools that look reflective (a wide halo, or streaks inside the tool), and you can untick it. Each outline also gets its own **Clearance** slider on the Capture tab, and the library's clearance is a slider too. Saved shapes keep their shiny setting.
 - **1.1.1:** the first full release with lens calibration (from 1.1.0-beta.1). Board view on the Board tab: the selected tool's depth, rotation and other settings open right beside it on the board (a bottom sheet on phones), a handle on the board turns the tool, and the board stays on screen while the left column scrolls; **Classic** switches back to the earlier layout. Smoother pocket walls: outlines are traced between pixels and smoothed without changing their size, with an **Outline smoothness** slider on the Capture tab.

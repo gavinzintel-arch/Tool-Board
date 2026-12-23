@@ -2,7 +2,7 @@
 let shadowSet=false;
 const C={raw:null,lens:null,img:null,iw:0,ih:0,src:null,quad:null,view:'photo',flat:null,shapes:[],drag:-1};
 const cv=$('#cv'),ctx=cv.getContext('2d');
-const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,curve:+$('#curve').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:+$('#dep').value});
+const params=()=>({thr:+$('#thr').value,smooth:+$('#smooth').value,curve:+$('#curve').value,margin:+$('#margin').value,minarea:+$('#minarea').value,clr:+$('#clr').value,dep:Math.max(0.5,+$('#dep').value||15)});
 function labels(){const p=params();$('#thrv').textContent=p.thr.toFixed(2);$('#smoothv').textContent=p.smooth.toFixed(1)+' mm';$('#curvev').textContent=p.curve.toFixed(2)+' mm';$('#marginv').textContent=p.margin+' mm';$('#minareav').textContent=p.minarea+' mm²';$('#clrv').textContent=p.clr.toFixed(1)+' mm'}
 labels();
 let procT;const reprocess=()=>{labels();clearTimeout(procT);procT=setTimeout(()=>{if(C.flat){processFlat();drawStage()}},120)};
@@ -10,7 +10,7 @@ for(const id of['thr','smooth','curve','margin','minarea'])$('#'+id).oninput=rep
 $('#thr').addEventListener('change',()=>{S.prefs.manualThr=true});
 $('#autothr').addEventListener('click',()=>{S.prefs.manualThr=false});
 $('#clr').oninput=()=>{labels();if(C.shapes.some(s=>s.clr==null))renderFound();drawStage();S.prefs.clr=+$('#clr').value;savePrefs()};
-$('#dep').onchange=()=>{S.prefs.dep=+$('#dep').value;savePrefs()};
+$('#dep').onchange=()=>{$('#dep').value=params().dep;S.prefs.dep=+$('#dep').value;savePrefs()};
 $('#autothr').onclick=()=>{if(C.flat){$('#thr').value=($('#shadow').checked?C.flat.auto3:C.flat.auto2).toFixed(2);reprocess()}};
 $('#shadow').onchange=()=>{shadowSet=true;if(C.flat){$('#thr').value=($('#shadow').checked?C.flat.auto3:C.flat.auto2).toFixed(2);reprocess()}};
 
@@ -18,21 +18,25 @@ $('#shadow').onchange=()=>{shadowSet=true;if(C.flat){$('#thr').value=($('#shadow
 async function loadImageFile(f,max=4000){
  let bmp;try{bmp=await createImageBitmap(f,{imageOrientation:'from-image'})}catch(_){bmp=await createImageBitmap(f)}
  const s=Math.min(1,max/Math.max(bmp.width,bmp.height)),w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
- const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);return{canvas:c,ctx:x,w,h};
+ const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);if(bmp.close)bmp.close();return{canvas:c,ctx:x,w,h};
 }
-$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
- try{C.raw=await loadImageFile(f);openPhoto()}catch(err){toast('Could not open that image');console.error(err)}};
+let openN=0;// photos asked for so far: a slow one must not replace one chosen after it
+$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const n=++openN;$('#stagehint').textContent='Opening the photo…';
+ try{const R=await loadImageFile(f);if(n!==openN)return;C.raw=R;openPhoto();
+  if($('#stage').getBoundingClientRect().top>innerHeight*0.6)$('#stage').scrollIntoView({block:'center'})}
+ catch(err){console.error(err);if(n!==openN)return;e.target.value='';setView(C.view);toast(/hei[cf]/i.test(f.type+f.name)?'This device can\'t open HEIC photos. Save it as a JPEG and choose that':'Could not open that image')}};
 /* sets up the photo in C.raw for tracing: takes out the lens distortion of the chosen camera first, so the
    plate's homography and the outlines are measured on a photo where straight lines are straight */
 function openPhoto(){
  const R=C.raw,prof=currentCam(),L=lensFor(prof,R.w,R.h);let data=R.ctx.getImageData(0,0,R.w,R.h).data,img=R.canvas;C.lens=null;
  if(L){data=undistortRGBA(data,R.w,R.h,L);const c=document.createElement('canvas');c.width=R.w;c.height=R.h;const id=new ImageData(R.w,R.h);id.data.set(data);c.getContext('2d').putImageData(id,0,0);img=c;C.lens={prof,L}}
- C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];C.showEdge=false;C.strokes=[];editState();
+ C.img=img;C.iw=R.w;C.ih=R.h;C.src=data;C.flat=null;C.shapes=[];C.showEdge=false;C.strokes=[];C.lost=[];C.stale=false;S.prefs.manualThr=false;editState();renderFound();
  $('#stageempty').hidden=true;$('#autocorners').disabled=false;
  C.quad=findCorners();detectPlate();setView('photo');renderLensStat();
- if(C.quad.auto||C.plate){warp();setView('flat')}
+ if((C.quad.auto||C.plate)&&warp())setView('flat');
  if(C.plate)toast(`Calibration plate found (${C.plate.n} holes): scale set from the plate`);
  else if(prof&&!L)toast(`Not lens corrected: this photo doesn't match ${prof.name}'s photo size`);
+ else if(!C.quad.auto)toast('Could not find the white area; place the corners by hand');
 }
 
 function findCorners(){
@@ -66,7 +70,13 @@ $('#autocorners').onclick=()=>{if(!C.img)return;C.quad=findCorners();if(!C.quad.
 
 function detectPlate(){C.plate=null;if(C.src&&$('#useplate').checked)C.plate=findPlate(greyOf(C.src,C.iw,C.ih),C.iw,C.ih);renderPlate()}
 function renderPlate(){const el=$('#platestat');if(!C.img||!$('#useplate').checked){el.textContent='';return}
- el.textContent=C.plate?`Plate found: ${C.plate.n} holes, fitted to within ${C.plate.err.toFixed(2)} mm. The scale and straightening come from the plate; the corner handles only mark the area to trace.`:'No plate found in this photo, so the corner handles and background size set the scale.'}
+ // the background's own size is a second opinion on the plate: say so when they disagree by over 2%
+ let odd='';if(C.plate&&C.flat&&C.flat.plate){const Hi=m3inv(C.plate.H),q=C.quad.pts.map(p=>hApply(Hi,p[0],p[1])),len=(i,j)=>Math.hypot(q[i][0]-q[j][0],q[i][1]-q[j][1]),up=(a,b)=>a-b;
+  const got=[(len(0,1)+len(2,3))/2,(len(1,2)+len(3,0))/2],set=[+$('#bgw').value,+$('#bgh').value],a=got.slice().sort(up),b=set.slice().sort(up);
+  if(b[0]>0&&a.some((v,i)=>Math.abs(v/b[i]-1)>0.02))odd=` By the plate, the area between the handles is about ${got.map(v=>v.toFixed(0)).join(' × ')} mm, but the background size is set to ${set.join(' × ')} mm. If the handles are on its corners, one of the two is wrong: check the plate with calipers (its corner holes should be 120 and 80 mm apart) and measure the lit area.`}
+ el.textContent=C.plate?`Plate found: ${C.plate.n} holes, fitted to within ${C.plate.err.toFixed(2)} mm. The scale and straightening come from the plate; the corner handles only mark the area to trace.`+odd:'No plate found in this photo, so the corner handles and background size set the scale.'}
+// four corners that make a proper four-sided area: none on top of another, in a line, or pushed inside the rest
+const quadOK=q=>q.every((p,i)=>{const a=q[(i+3)%4],b=q[(i+1)%4],ux=p[0]-a[0],uy=p[1]-a[1],vx=b[0]-p[0],vy=b[1]-p[1];return(ux*vy-uy*vx)/(Math.hypot(ux,uy)*Math.hypot(vx,vy))>0.1});
 /* how the straightened view maps to the photo: from the calibration plate when there is one, otherwise from the corners */
 function warpFrame(q){
  const P=C.plate&&$('#useplate').checked?C.plate:null;
@@ -77,17 +87,20 @@ function warpFrame(q){
   if(W>20&&Hm>20&&W<5000&&Hm<5000){const res=Math.min(4,Math.sqrt(5e6/(W*Hm))),ow=Math.round(W*res),oh=Math.round(Hm*res);
    const H=m3mul(m3mul(P.H,[c,-s,0,s,c,0,0,0,1]),[1/res,0,x0,0,1/res,y0,0,0,1]),g=3;
    const plate=[[-g,-g],[PLATE.w+g,-g],[PLATE.w+g,PLATE.h+g],[-g,PLATE.h+g]].map(p=>{const r=rot(p);return[r[0]-x0,r[1]-y0]});
-   return{W,Hm,res,ow,oh,H,plate}}}
- let W=+$('#bgw').value,Hm=+$('#bgh').value;if(!(W>0&&Hm>0))return null;const cf=calFactor();W*=cf;Hm*=cf;
+   return{W,Hm,res,ow,oh,H,plate}}return null}
+ let W=+$('#bgw').value,Hm=+$('#bgh').value;if(!(W>=5&&Hm>=5))return null;const cf=calFactor();W*=cf;Hm*=cf;
  const top=(Math.hypot(q[1][0]-q[0][0],q[1][1]-q[0][1])+Math.hypot(q[2][0]-q[3][0],q[2][1]-q[3][1]))/2,side=(Math.hypot(q[3][0]-q[0][0],q[3][1]-q[0][1])+Math.hypot(q[2][0]-q[1][0],q[2][1]-q[1][1]))/2;
  if((top>side)!==(W>Hm)&&W!==Hm)[W,Hm]=[Hm,W];
  const res=Math.min(4,Math.sqrt(5e6/(W*Hm))),ow=Math.round(W*res),oh=Math.round(Hm*res);
- return{W,Hm,res,ow,oh,H:homography([[0,0],[ow,0],[ow,oh],[0,oh]],q),plate:null};
+ return{W,Hm,res,ow,oh,H:homography([[0,0],[W*res,0],[W*res,Hm*res],[0,Hm*res]],q),plate:null};
 }
+// mm of the straightened view per pixel of the photo, at the middle of the view
+function photoPx(H,w,h,res){const a=hApply(H,w/2,h/2),b=hApply(H,w/2+res,h/2),c=hApply(H,w/2,h/2+res);return 2/(Math.hypot(b[0]-a[0],b[1]-a[1])+Math.hypot(c[0]-a[0],c[1]-a[1]))}
 function warp(){
- if(!C.img)return;
+ if(!C.img)return false;
  const q=orderQuad(C.quad.pts);C.quad.pts=q;
- const fr=warpFrame(q);if(!fr)return;const{W,Hm,res,ow,oh,H}=fr;
+ if(!quadOK(q)){toast('The corner handles don\'t make a four-sided area. Put one on each corner of the white area');return false}
+ const fr=warpFrame(q);if(!fr){toast(C.plate&&$('#useplate').checked?'The corner handles are too far from the calibration plate':'Type the width and height of the white background first');return false}const{W,Hm,res,ow,oh,H}=fr;
  const g=new Uint8Array(ow*oh),src=C.src,iw=C.iw,ih=C.ih;
  for(let v=0;v<oh;v++)for(let u=0;u<ow;u++){const X=u+.5,Y=v+.5,wq=H[6]*X+H[7]*Y+H[8];let x=(H[0]*X+H[1]*Y+H[2])/wq-.5,y=(H[3]*X+H[4]*Y+H[5])/wq-.5;
   if(x<0)x=0;if(y<0)y=0;if(x>iw-1.001)x=iw-1.001;if(y>ih-1.001)y=ih-1.001;const x0=x|0,y0=y|0,fx=x-x0,fy=y-y0,i=(y0*iw+x0)*4,j=i+iw*4;
@@ -108,10 +121,27 @@ function warp(){
  const toolL=tn?ts/tn/170:0.1,panL=pn?ps/pn/170:1;const auto2=Math.min(0.85,Math.max(0.3,(toolL+panL)/2)),[a3,b3]=otsu3(h2);const auto3=cl(a3),shadowTop=cl(b3);const auto=$('#shadow').checked?auto3:auto2;
  const img=new ImageData(ow,oh);for(let i=0;i<g.length;i++){img.data[i*4]=img.data[i*4+1]=img.data[i*4+2]=g[i];img.data[i*4+3]=255}
  const fc=document.createElement('canvas');fc.width=ow;fc.height=oh;fc.getContext('2d').putImageData(img,0,0);
- const firstTime=!C.flat;
- C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H,plate:fr.plate,lit:litArea(n,ow,oh)};
+ const firstTime=!C.flat;if(C.flat)moveEdits(C.flat,H,res);
+ C.flat={w:ow,h:oh,res,W,H:Hm,n,auto,auto2,auto3,shadowTop,canvas:fc,hom:H,plate:fr.plate,soft:photoPx(H,ow,oh,res),lit:litArea(n,ow,oh)};
  if(firstTime||!S.prefs.manualThr){$('#thr').value=auto.toFixed(2)}
- labels();processFlat();drawStage();
+ C.stale=false;labels();processFlat();drawStage();renderPlate();return true;
+}
+/* the straightened view is about to change scale or place (calibrated, a corner moved, another size): moves hand edits
+   and outlines to where they lie in the new view, by way of the photo, so edits stay on their tool and each
+   outline is recognised and keeps its name and settings */
+function moveEdits(F,H,res){
+ const M=m3mul(m3inv(H),F.hom),mv=([x,y])=>{const p=hApply(M,x*F.res,y*F.res);return[p[0]/res,p[1]/res]};
+ if(M.some(v=>!isFinite(v)))return;
+ for(const s of C.strokes){const[x,y]=s.pts[0],a=mv([x,y]),b=mv([x+1,y]),c=mv([x,y+1]);s.r*=(Math.hypot(b[0]-a[0],b[1]-a[1])+Math.hypot(c[0]-a[0],c[1]-a[1]))/2;s.pts=s.pts.map(mv)}
+ for(const s of C.shapes.concat(C.lost))s.abs=s.abs.map(mv);
+}
+/* the outline from before (prev) that a dark region was: the one it overlaps most, as a share of the two together.
+   px: the region's pixels (n of them) in a w-wide image. Returns {o, v: the share} */
+function sameOutline(prev,px,n,w,res){
+ const step=Math.max(1,(n/400)|0);let o=null,v=0.15;
+ for(const p of prev){let k=0,hit=0;for(let i=0;i<n;i+=step){k++;const x=px[i]%w,y=(px[i]/w)|0;if(inPoly((x+.5)/res,(y+.5)/res,p.abs))hit++}
+  const inter=hit/k*n/res/res,iou=inter/(n/res/res+Math.abs(area(p.abs))-inter);if(iou>v){v=iou;o=p}}
+ return{o,v};
 }
 /* hand edits as a pixel layer: 1 added, -1 erased, 0 untouched. strokes: [{mode:'add'|'erase', r (mm), pts:[[x,y] mm]}],
    painted in order, so a later stroke wins */
@@ -127,14 +157,15 @@ function paintStrokes(strokes,w,h,res){const P=new Int8Array(w*h);
    {in: 1 inside, per pixel; poly: the hull in pixels}, or null when no clear bright area is found. */
 const LIT_CUT=0.85;
 function litArea(n,w,h){
- const lab=new Uint8Array(w*h),q=new Int32Array(w*h);let best=null;
+ const lab=new Uint8Array(w*h),q=new Int32Array(w*h),parts=[];let best=null;
  for(let i=0;i<w*h;i++){if(lab[i]||n[i]<LIT_CUT)continue;let qh=0,qt=0;q[qt++]=i;lab[i]=1;
   while(qh<qt){const k=q[qh++],x=k%w;for(const nb of[x>0?k-1:-1,x<w-1?k+1:-1,k>=w?k-w:-1,k+w<w*h?k+w:-1])if(nb>=0&&!lab[nb]&&n[nb]>=LIT_CUT){lab[nb]=1;q[qt++]=nb}}
-  if(!best||qt>best.n)best={n:qt,px:q.slice(0,qt)}}
- if(!best||best.n<w*h*0.3)return null;
+  if(qt>w*h*0.03){const a={n:qt,px:q.slice(0,qt)};parts.push(a);if(!best||qt>best.n)best=a}}
+ // something lying right across the panel (a long ruler) cuts it in parts: the other big ones belong to it too
+ const lit=parts.filter(a=>a.n>best.n*0.1);if(lit.reduce((s,a)=>s+a.n,0)<w*h*0.3)return null;
  // hull from each row's leftmost and rightmost pixel of the area
  const lo=new Int32Array(h).fill(w),hi=new Int32Array(h).fill(-1);
- for(const k of best.px){const x=k%w,y=(k/w)|0;if(x<lo[y])lo[y]=x;if(x>hi[y])hi[y]=x}
+ for(const a of lit)for(const k of a.px){const x=k%w,y=(k/w)|0;if(x<lo[y])lo[y]=x;if(x>hi[y])hi[y]=x}
  const pts=[];for(let y=0;y<h;y++)if(hi[y]>=0)pts.push([lo[y],y],[lo[y],y+1],[hi[y]+1,y],[hi[y]+1,y+1]);
  const poly=hullOf(pts);if(poly.length<3)return null;
  const inside=new Uint8Array(w*h);
@@ -158,25 +189,26 @@ function processFlat(){
  for(let i=0;i<w*h;i++)if(paint[i]>0){dark[i]=1;blk[i]=0;edge[i]=0}else if(paint[i]<0){dark[i]=0;blk[i]=1}
  {const ov=new ImageData(w,h),d=ov.data,top=shadow?Math.max(F.shadowTop,p.thr+0.05):p.thr;for(let i=0;i<w*h;i++){if(dark[i]){d[i*4]=29;d[i*4+1]=200;d[i*4+2]=110;d[i*4+3]=110}else if(n[i]<top){d[i*4]=255;d[i*4+1]=140;d[i*4+2]=0;d[i*4+3]=120}}
   F.ov=ov}
- const prev=C.shapes,lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0,skipped=0;
+ const prev=C.shapes.concat(C.lost||[]),lab=new Int32Array(w*h),q=new Int32Array(w*h),minPx=p.minarea*res*res,found=[];let id=0,skipped=0;
  for(let i=0;i<w*h;i++){if(!dark[i]||lab[i])continue;id++;let qh=0,qt=0,x0=w,x1=0,y0=h,y1=0,touch=false;q[qt++]=i;lab[i]=id;
   while(qh<qt){const k=q[qh++],x=k%w,y=(k/w)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
-   if(!touch&&(x===0||y===0||x===w-1||y===h-1||edge[k-1]||edge[k+1]||edge[k-w]||edge[k+w]))touch=true;
+   if(!touch&&!(paint[k]>0)&&(x===0||y===0||x===w-1||y===h-1||edge[k-1]||edge[k+1]||edge[k-w]||edge[k+w]))touch=true;
    if(x>0&&dark[k-1]&&!lab[k-1]){lab[k-1]=id;q[qt++]=k-1}if(x<w-1&&dark[k+1]&&!lab[k+1]){lab[k+1]=id;q[qt++]=k+1}if(y>0&&dark[k-w]&&!lab[k-w]){lab[k-w]=id;q[qt++]=k-w}if(y<h-1&&dark[k+w]&&!lab[k+w]){lab[k+w]=id;q[qt++]=k+w}}
   if(qt<minPx)continue;
   // touching the border: the panel's frame or something hanging off the panel, not a tool lying on it
   if(touch&&!C.showEdge){skipped++;continue}
   const bw=x1-x0+3,bh=y1-y0+3,m=new Uint8Array(bw*bh);
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(lab[y*w+x]===id)m[(y-y0+1)*bw+(x-x0+1)]=1;
+  const same=sameOutline(prev,q,qt,w,res);
   // fill holes: flood outside from the border
   const out=new Uint8Array(bw*bh);let qh2=0,qt2=0;out[0]=1;q[qt2++]=0;
   while(qh2<qt2){const k=q[qh2++],x=k%bw,y=(k/bw)|0;for(const nb of[x>0?k-1:-1,x<bw-1?k+1:-1,y>0?k-bw:-1,y<bh-1?k+bw:-1])if(nb>=0&&!out[nb]&&!m[nb]){out[nb]=1;q[qt2++]=nb}}
   for(let k=0;k<m.length;k++)m[k]=out[k]?0:1;
   // shiny tools: trace the outer edge of the grey halo instead of the dark core (see reflective.js).
   // Each outline keeps its own setting: guessed from the photo, unless it was ticked or unticked by hand.
-  const ccx=(x0+x1+1)/2/res,ccy=(y0+y1+1)/2/res,old=prev.find(o=>Math.hypot(o.cx-ccx,o.cy-ccy)<5);
+  const old=same.o;
   let M=m,MW=bw,MH=bh,ox=x0-1,oy=y0-1,cut=p.thr,px=qt,looks=false,refl=false;
-  if(!shadow){const r=haloTrace(n,w,h,m,bw,bh,ox,oy,p.thr,res,k=>blk[k]||(dark[k]&&lab[k]!==id));looks=r.looks;
+  if(!shadow){const r=haloTrace(n,w,h,m,bw,bh,ox,oy,p.thr,res,k=>blk[k]||(dark[k]&&lab[k]!==id),F.soft);looks=r.looks;
    refl=old&&old.reflSet!=null?old.reflSet:looks;
    if(!refl&&r.notchPx>qt){M=r.notch;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;px=r.notchPx}
    if(refl){M=r.mask;MW=r.bw;MH=r.bh;ox=r.ox;oy=r.oy;cut=r.cut;px=r.px}
@@ -188,13 +220,15 @@ function processFlat(){
   const grey=(ix,iy)=>{const X=ix+ox,Y=iy+oy;return X<0||Y<0||X>=w||Y>=h?9:n[Y*w+X]};
   const simp=smoothRing(best,greyOff(grey,cut),p.curve*res,0.15);
   const abs=simp.map(([x,y])=>[(x+ox)/res,(y+oy)/res]);
-  found.push({abs,area:px/res/res,old,looks,refl,edge:touch});
+  found.push({abs,area:px/res/res,old,iou:same.v,looks,refl,edge:touch});
  }
  {const oc=F.ovc||(F.ovc=document.createElement('canvas'));oc.width=w;oc.height=h;oc.getContext('2d').putImageData(F.ov,0,0)}
  found.sort((a,b)=>{const ca=a.abs.reduce((s,p)=>s+p[0],0)/a.abs.length,cb=b.abs.reduce((s,p)=>s+p[0],0)/b.abs.length;return ca-cb});
+ // outlines that are gone for now are remembered, in case the next change brings them back
+ C.lost=prev.filter(o=>!found.some(f=>f.old===o));
  C.shapes=found.map((f,i)=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const[x,y]of f.abs){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
-  const cx=(x0+x1)/2,cy=(y0+y1)/2,old=f.old;
-  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:old?old.name:'Tool '+(i+1),
+  const cx=(x0+x1)/2,cy=(y0+y1)/2,old=f.old,own=old&&!found.some(g=>g.old===old&&g.iou>f.iou);// a tool split in two: only the bigger part keeps the name
+  return{abs:f.abs,cx,cy,w:x1-x0,h:y1-y0,area:f.area,name:own&&old.named?old.name:'Tool '+(i+1),named:!!(own&&old.named),saved:own?old.saved:null,
    looks:f.looks,refl:f.refl,reflSet:old?old.reflSet:null,clr:old?old.clr:null,edge:f.edge,on:old?old.on:!f.edge}});
  C.skipped=skipped;
  renderFound();
@@ -208,11 +242,11 @@ function renderFound(){
   :C.showEdge?`<p class="hint edgenote">Outlines touching the edge of the panel are shown, unticked. <button class="sm" id="showedge">Hide them</button></p>`:'';
  $('#found').innerHTML=note+(C.shapes.length?C.shapes.map((s,i)=>`<div class="fitem ${s.on?'on':''}" data-i="${i}"><input type="checkbox" ${s.on?'checked':''} aria-label="Include outline ${i+1}"><div><input type="text" value="${esc(s.name)}" aria-label="Name"><div class="meta">#${i+1} · length ${feret(s.abs).toFixed(1)} mm · ${s.w.toFixed(1)} × ${s.h.toFixed(1)} mm${s.edge?' · touches the edge':''}</div><div class="fopts"><label class="chk"><input type="checkbox" data-refl${s.refl?' checked':''}${$('#shadow').checked?' disabled':''}> Shiny tool</label>${s.looks?`<span class="tag" title="The photo shows a grey halo around this tool${s.reflSet===false?'':', so the outline follows its outer edge'}">Looks reflective</span>`:''}<label class="clrl">Clearance <span data-clrv>${clrOf(s).toFixed(1)} mm</span><input type="range" min="0" max="5" step="0.1" value="${clrOf(s)}" data-clr aria-label="Clearance for outline ${i+1}"></label></div><div class="row" style="margin-top:6px"><div><input type="number" step="0.1" min="1" placeholder="Real length mm" aria-label="Real length of this tool in mm" data-cal></div><button class="sm" data-calbtn>Calibrate scale</button></div></div></div>`).join(''):'<p class="hint">No outlines found. Try moving the darkness cut-off, or check the corners.</p>');
  if(n||C.showEdge)$('#showedge').onclick=()=>{C.showEdge=!C.showEdge;processFlat();drawStage()};
- $('#found').querySelectorAll('.fitem').forEach(el=>{const s=C.shapes[+el.dataset.i];el.querySelector('input[type=checkbox]').onchange=e=>{s.on=e.target.checked;el.classList.toggle('on',s.on);drawStage()};el.querySelector('input[type=text]').oninput=e=>{s.name=e.target.value};
+ $('#found').querySelectorAll('.fitem').forEach(el=>{const s=C.shapes[+el.dataset.i];el.querySelector('input[type=checkbox]').onchange=e=>{s.on=e.target.checked;el.classList.toggle('on',s.on);drawStage()};el.querySelector('input[type=text]').oninput=e=>{s.name=e.target.value;s.named=true};
   el.querySelector('[data-refl]').onchange=e=>{s.reflSet=e.target.checked;processFlat();drawStage()};
   el.querySelector('[data-clr]').oninput=e=>{s.clr=+e.target.value;el.querySelector('[data-clrv]').textContent=s.clr.toFixed(1)+' mm';drawStage()};
   el.querySelector('[data-calbtn]').onclick=()=>{const real=+el.querySelector('[data-cal]').value,meas=feret(s.abs);if(C.flat.plate){toast('The calibration plate sets the scale in this photo. Untick "Use the plate" to calibrate the corners instead');return}if(!(real>0)||!(meas>0)){toast('Type the tool\'s real length first');return}const f=real/meas;if(f<0.5||f>2){toast('That is more than 2× off; check the corners and background size first');return}
-   const k=$('#preset').value;S.prefs.cal={...(S.prefs.cal||{}),[k]:calFactor()*f};savePrefs();warp();renderCal();toast(`Scale corrected by ${((f-1)*100).toFixed(2)}% and saved for this background`)}});
+   const k=$('#preset').value;setCal(k,calFactor()*f,[+$('#bgw').value,+$('#bgh').value]);savePrefs();warp();renderCal();toast(`Scale corrected by ${((f-1)*100).toFixed(2)}% and saved for this background`)}});
 }
 function toolPhoto(s){ // colour crop of the straightened photo around one outline, as a JPEG data URL
  const F=C.flat;if(!F||!F.hom||!C.src)return null;const H=F.hom,src=C.src,iw=C.iw,ih=C.ih;
@@ -227,13 +261,24 @@ function toolPhoto(s){ // colour crop of the straightened photo around one outli
 }
 $('#saveshapes').onclick=async()=>{
  const sel=C.shapes.filter(s=>s.on);if(!sel.length){toast('Tick at least one outline');return}
- const p=params();let ok=0;
+ if(C.saving)return;
+ if(C.stale){if(warp()){setView('flat');toast('The corners moved, so the outlines were traced again. Check them, then save')}return}
+ const p=params(),list=[];let ok=0;
+ // everything is put together first: another photo may be opened while the files are written
  for(const s of sel){const pts=s.abs.map(([x,y])=>[r2(x-s.cx),r2(y-s.cy)]);
   const shp={id:'s'+uid(),name:s.name.trim()||'Tool',folder:canonFolder($('#capfolder').value),pts,w:r2(s.w),h:r2(s.h),area:r2(s.area),clr:clrOf(s),refl:!!s.refl,depth:p.dep,created:Date.now(),bg:{w:r2(C.flat.W),h:r2(C.flat.H),preset:$('#preset').value}};
   if(C.lens)shp.camera=C.lens.prof.name;
-  if(S.mode==='disk'){try{const ph=toolPhoto(s);if(ph)shp.photo=await DESK.savePhoto(shp.id,shp.name,ph)}catch(e){console.warn(e)}}
-  S.shapes.push(shp);if(await saveShape(shp))ok++}
- toast(ok+' shape'+(ok===1?'':'s')+' saved to the library'+($('#capfolder').value.trim()?' in '+canonFolder($('#capfolder').value):''));updateCount();renderFolders();
+  const sig=JSON.stringify([shp.name,shp.folder,pts,shp.clr,shp.refl,shp.depth]);if(s.saved&&s.saved.sig===sig&&S.shapes.some(x=>x.id===s.saved.id))continue;
+  let ph=null;if(S.mode==='disk')try{ph=toolPhoto(s)}catch(e){console.warn(e)}
+  list.push({s,shp,sig,ph})}
+ if(!list.length){toast('Already in the library. Change a name or an outline to save it again');return}
+ C.saving=true;$('#saveshapes').disabled=true;
+ try{for(const{s,shp,sig,ph}of list){
+  if(ph)try{shp.photo=await DESK.savePhoto(shp.id,shp.name,ph)}catch(e){console.warn(e)}
+  S.shapes.push(shp);if(await saveShape(shp)){ok++;s.saved={id:shp.id,sig}}else S.shapes=S.shapes.filter(x=>x!==shp)}
+ }finally{C.saving=false;$('#saveshapes').disabled=false}
+ if(ok<list.length){if(ok)toast(`Only ${ok} of ${list.length} shapes were saved. Press Save again for the rest`)}
+ else toast(ok+' shape'+(ok===1?'':'s')+' saved to the library'+($('#capfolder').value.trim()?' in '+canonFolder($('#capfolder').value):''));updateCount();renderFolders();
 };
 
 function setView(v){C.view=v;$('#edittools').hidden=v!=='flat'||!C.flat;$('#vPhoto').setAttribute('aria-pressed',v==='photo');$('#vFlat').setAttribute('aria-pressed',v==='flat');$('#stagehint').textContent=v==='photo'?'Drag the four handles onto the corners of the glowing or white area itself, not the panel frame, then open the straightened view.':'Tap an outline to tick or untick it, or pick Add or Erase and paint over the picture to fix an outline. The grid is 10 mm.';drawStage()}
@@ -245,7 +290,7 @@ $('#brush').oninput=()=>{$('#brushv').textContent=(+$('#brush').value)+' mm'};
 $('#editundo').onclick=()=>{C.strokes.pop();editState();if(C.flat){processFlat();drawStage()}};
 $('#editclear').onclick=()=>{C.strokes=[];editState();if(C.flat){processFlat();drawStage()}};
 $('#vPhoto').onclick=()=>setView('photo');
-$('#vFlat').onclick=()=>{if(!C.img)return;warp();setView('flat')};
+$('#vFlat').onclick=()=>{if(C.img&&warp())setView('flat')};
 
 let stageScale=1;
 function drawStage(){
@@ -290,7 +335,7 @@ cv.addEventListener('pointerdown',e=>{if(!C.img)return;const[x,y]=stagePt(e);
 cv.addEventListener('pointermove',e=>{if(C.stroke){const[x,y]=stagePt(e),p=C.stroke.pts[C.stroke.pts.length-1];if(Math.hypot(x-p[0],y-p[1])>=C.stroke.r/4){C.stroke.pts.push([x,y]);strokeDot(x,y)}return}
  if(C.drag<0)return;const[x,y]=stagePt(e);C.quad.pts[C.drag]=[Math.max(0,Math.min(C.iw,x)),Math.max(0,Math.min(C.ih,y))];drawStage()});
 const endDrag=()=>{if(C.stroke){C.strokes.push(C.stroke);C.stroke=null;editState();processFlat();drawStage();return}
- if(C.drag>=0){C.drag=-1;C.quad.auto=true;drawStage()}};
+ if(C.drag>=0){C.drag=-1;C.quad.auto=true;C.stale=!!C.flat;drawStage()}};
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 new ResizeObserver(()=>{drawStage();drawBoard()}).observe(document.body);
 

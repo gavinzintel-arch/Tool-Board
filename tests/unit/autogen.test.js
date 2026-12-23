@@ -89,3 +89,16 @@ test('packBoard keeps the station label at the top and packs tools under it', ()
   assert.ok(close(st.x, api.B.w / 2));
   for (const it of api.B.items.slice(0, 2)) { const b = api.itemBox(it); assert.ok(b.x0 >= 8 - 1e-6 && b.x1 <= api.B.w - 8 + 1e-6 && b.y1 <= api.B.h - 8 + 1e-6); }
 });
+
+test('packBoard leaves a tool that was deleted from the library where it is', () => {
+  const { api } = load({ names: NAMES });
+  const s = rectShape(100, 40), tool = (id, sid) => ({ id, sid, x: 70, y: 60, rot: 0, flip: false, clr: 1, depth: 10 });
+  api.S.shapes.push(s);
+  api.B = board({ items: [tool('a', s.id), tool('gone', 'deleted')] });
+  assert.equal(api.packBoard(8), true);
+  assert.deepEqual([api.B.w, api.B.h], [118, 58]);
+  assert.deepEqual([api.B.items[1].x, api.B.items[1].y], [70, 60]);
+  api.B = board({ items: [tool('gone', 'deleted')] });
+  assert.equal(api.packBoard(8), false);
+  assert.equal(api.B.w, 300);
+});

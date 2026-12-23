@@ -103,6 +103,11 @@ function lmFit(p,G,B,len,res,scale){
  return{r,rows,E,M};
 }
 const rmsOf=(r,r0,n)=>{let s=0;for(let m=r0;m<r0+n;m++)s+=r[m]*r[m];return Math.sqrt(s/(n/2))};
+/* which corners of the frame no hole came near (within 60% of the way out from the middle). The fit says nothing about
+   the lens there, however small its error: a few shots of the middle alone fit perfectly and bend the edges at random. */
+function lensGaps(views,w,h){const seen=[0,0,0,0],R=0.6*Math.hypot(w,h)/2;
+ for(const v of views)for(const[x,y]of v.img)if(Math.hypot(x-w/2,y-h/2)>R)seen[(y>h/2?2:0)+(x>w/2?1:0)]=1;
+ return['top-left corner','top-right corner','bottom-left corner','bottom-right corner'].filter((_,k)=>!seen[k])}
 /* views: [{obj:[[X,Y] mm…], img:[[u,v] px…]}] from photos w × h, each a different pose of the plate.
    Returns the camera {f, cx, cy, k1, k2, p1, p2}, rms (px, over all holes), per-photo rms, each photo's tilt
    in degrees, and f0, the first guess of the focal length. */
@@ -117,7 +122,7 @@ function calibrateLens(views,w,h){
    const[xd,yd]=lensDistort(L,X/Z,Y/Z);out[o+2*k]=xd*q[0]+q[1]-v.img[k][0];out[o+2*k+1]=yd*q[0]+q[2]-v.img[k][1]}};
  const fit=lmFit(p,G,6,views.map(v=>v.obj.length*2),res,k=>k<3?Math.max(w,h):k<5?0.1:k<G?0.01:(k-G)%6<3?1:100);
  const tilts=views.map((v,i)=>{const b=G+6*i,nz=rvRotate([p[b],p[b+1],p[b+2]],[0,0,1])[2];return Math.acos(Math.min(1,Math.abs(nz)))*180/Math.PI});
- return{cam:{f:p[0],cx:p[1],cy:p[2],k1:p[3],k2:p[4],p1:p[5],p2:p[6]},rms:Math.sqrt(fit.E/(fit.M/2)),per:views.map((v,i)=>rmsOf(fit.r,fit.rows[i],v.obj.length*2)),tilts,f0,mode:'photos'};
+ return{cam:{f:p[0],cx:p[1],cy:p[2],k1:p[3],k2:p[4],p1:p[5],p2:p[6]},rms:Math.sqrt(fit.E/(fit.M/2)),per:views.map((v,i)=>rmsOf(fit.r,fit.rows[i],v.obj.length*2)),tilts,f0,gaps:lensGaps(views,w,h),mode:'photos'};
 }
 /* One photo of several plates lying flat on the panel. Each plate gets its own homography, and the lens is
    what bends all of them off a straight grid. One flat plane can't tell the focal length apart from the
@@ -131,7 +136,7 @@ function calibrateLensPlates(plates,w,h){
   for(let k=0;k<v.obj.length;k++){const[X,Y]=v.obj[k],z=q[b+6]*X+q[b+7]*Y+1,x=(q[b]*X+q[b+1]*Y+q[b+2])/z,y=(q[b+3]*X+q[b+4]*Y+q[b+5])/z;
    const[xd,yd]=lensDistort(L,x,y);out[o+2*k]=xd*f+q[0]-v.img[k][0];out[o+2*k+1]=yd*f+q[1]-v.img[k][1]}};
  const fit=lmFit(p,G,8,plates.map(v=>v.obj.length*2),res,k=>k<2?Math.max(w,h):k<G?0.1:[0.01,0.01,1,0.01,0.01,1,1e-4,1e-4][(k-G)%8]);
- return{cam:{f,cx:p[0],cy:p[1],k1:p[2],k2:p[3],p1:0,p2:0},rms:Math.sqrt(fit.E/(fit.M/2)),per:plates.map((v,i)=>rmsOf(fit.r,fit.rows[i],v.obj.length*2)),tilts:[],f0:f,mode:'plates'};
+ return{cam:{f,cx:p[0],cy:p[1],k1:p[2],k2:p[3],p1:0,p2:0},rms:Math.sqrt(fit.E/(fit.M/2)),per:plates.map((v,i)=>rmsOf(fit.r,fit.rows[i],v.obj.length*2)),tilts:[],f0:f,gaps:lensGaps(plates,w,h),mode:'plates'};
 }
 /* a word on how good a fit is, from its rms reprojection error in pixels of a photo with long side `long` */
 function lensVerdict(rms,long){const e=rms*4000/long;// judged as if the photo were 4000 px wide

@@ -25,3 +25,7 @@ test('clampD keeps pockets between 0.5 mm and 1 mm short of the board thickness'
   assert.equal(api.clampD({ kind: 'label', mode: 'raise', amt: 1.5 }), -1.5);
   assert.equal(api.OUT, 255);
 });
+
+test('a board too thin for pockets caps them at 0, never above the top', () => {
+  for (const t of [0, 0.5, 1]) { api.B = board({ t }); assert.equal(api.clampD({ depth: 10 }), 0); assert.equal(api.clampD({ kind: 'label', mode: 'recess', amt: 1 }), 0); }
+});

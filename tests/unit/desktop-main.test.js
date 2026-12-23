@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const Module = require('module');
 
-function startMain(env) {
+function startMain(env, dialog = {}) {
   const handlers = new Map(), exposed = {};
   const docs = fs.mkdtempSync(path.join(os.tmpdir(), 'tbm-docs-'));
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tbm-ud-'));
@@ -20,7 +20,7 @@ function startMain(env) {
     ipcMain: { handle: (ch, fn) => handlers.set(ch, fn) },
     ipcRenderer: { invoke: (ch, ...a) => handlers.get(ch)({}, ...a) },
     contextBridge: { exposeInMainWorld: (k, v) => { exposed[k] = v; } },
-    dialog: {}, shell: { openPath: async () => '' }, net: {}, BrowserWindow: class {},
+    dialog, shell: { openPath: async () => '' }, net: {}, BrowserWindow: class {},
     protocol: { registerSchemesAsPrivileged() {}, handle() {} },
   };
   const orig = Module._load;
@@ -35,7 +35,7 @@ function startMain(env) {
     Module._load = orig;
     for (const [k, v] of before) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
-  return { handlers, api: exposed.tbmDesktop, docs };
+  return { handlers, api: exposed.tbmDesktop, docs, userData };
 }
 
 test('every preload call has a handler in main.js', () => {
@@ -66,4 +66,53 @@ test('the portable app keeps everything beside the exe', async () => {
   const d = await api.load();
   assert.equal(d.folder, path.join(stick, 'Tool Board Maker Data', 'Library'));
   assert.equal(d.portable, true);
+});
+
+test('overlapping saves are written one after the other', async () => {
+  const { api } = startMain({});
+  await api.load();
+  await Promise.all([1, 2, 3].map(n => api.saveBoard({ id: 'b1', n, items: [] })));
+  await Promise.all(['A', 'B'].map(folder => api.saveShape({ id: 's1', folder, pts: [] })));
+  const d = await api.load();
+  assert.equal(d.boards[0].n, 3);
+  assert.deepEqual(d.shapes.map(s => s.folder), ['B']);
+});
+
+test('a missing library folder asks, and is not replaced by an empty one', async () => {
+  const asked = [], stick = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tbm-usb-')), 'Library');
+  let plugIn = false;
+  const { api, docs, userData } = startMain({}, { showMessageBox: async (_w, o) => {
+    asked.push(o.detail);
+    if (!plugIn) return { response: 1 };
+    fs.mkdirSync(path.join(stick, 'boards'), { recursive: true });
+    fs.writeFileSync(path.join(stick, 'boards', 'b9.json'), '{"id":"b9","items":[]}');
+    return { response: 0 };
+  } });
+  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify({ folder: stick }));
+  assert.equal((await api.load()).folder, path.join(docs, 'Tool Board Maker'));
+  assert.ok(asked[0].includes(stick));
+  assert.ok(!fs.existsSync(stick));
+  plugIn = true;
+  const d = await api.load();
+  assert.equal(d.folder, stick);
+  assert.deepEqual(d.boards.map(b => b.id), ['b9']);
+});
+
+test('files that could not be read are reported', async () => {
+  const shown = [], { api, docs } = startMain({}, { showMessageBox: async (_w, o) => { shown.push(o.detail); return { response: 0 }; } });
+  await api.load();
+  assert.equal(shown.length, 0);
+  fs.writeFileSync(path.join(docs, 'Tool Board Maker', 'shapes', 'x.json'), '');
+  const warn = console.warn; console.warn = () => {};
+  try { await api.load(); } finally { console.warn = warn; }
+  assert.ok(shown[0].includes('x.json'));
+});
+
+test('only the app page may call the library', () => {
+  const { handlers } = startMain({});
+  const from = url => () => handlers.get('lib:savePrefs')({ senderFrame: { url } }, {});
+  const page = require('url').pathToFileURL(path.join(__dirname, '../../desktop/web/index.html')).toString();
+  assert.throws(from('https://example.com/'), /Not allowed/);
+  assert.throws(from(page.replace('index', 'other')), /Not allowed/);
+  assert.doesNotThrow(() => from(page + '#x')().catch(() => {}));
 });

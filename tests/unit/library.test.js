@@ -35,3 +35,19 @@ test('renderLib shows a card per tool and the count on the tab', () => {
   assert.equal(dom.el('#libcount').textContent, '(3)');
   assert.equal((dom.el('#lib').innerHTML.match(/class="lcard/g) || []).length, 3);
 });
+
+test('restore: adds usable shapes and boards, keeps what is here, and says what it did', async () => {
+  const { api: a, sandbox } = load({ names: ['S', 'initStore', 'restoreBackup'] });
+  await a.initStore();
+  const here = rectShape(20, 10, { name: 'Mine' }), extra = rectShape(30, 10, { id: '<b>"x', folder: 'New' });
+  a.S.shapes.push(here);
+  const n = a.S.boards.length;
+  const msg = await a.restoreBackup(JSON.stringify({ version: 1, shapes: [{ ...here, name: 'Other' }, null, extra, { ...extra, name: 'twin' }, { id: 'n', pts: [[null, 1], [2, 3], [4, 5]] }],
+    boards: [{ id: 'bb', name: 'Bench', w: 100, h: 80, t: 20, margin: 8, items: [{ id: 'i', sid: extra.id, x: 50, y: 40, rot: 0, clr: 1, depth: 9 }] }] }));
+  assert.equal(msg, '1 shape, 1 board restored · 2 already here · 2 could not be read');
+  assert.equal(here.name, 'Mine');
+  assert.match(a.S.shapes[1].id, /^[\w-]+$/);
+  assert.equal(a.S.boards[n].items[0].sid, a.S.shapes[1].id, 'the board still finds its tool');
+  assert.ok(JSON.parse(sandbox.localStorage.getItem('tbm.boards')).some(b => b.id === 'bb'));
+  await assert.rejects(a.restoreBackup('{}'));
+});

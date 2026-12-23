@@ -19,3 +19,7 @@ test('release notes go on top and replace the ones added before', () => {
   const twice = withNotes(once, '- two');
   assert.ok(twice.includes('- two') && !twice.includes('- one') && twice.endsWith('Downloads text\n'));
 });
+
+test('a changelog with Windows line endings gives the same notes', () => {
+  assert.deepEqual(notesByVersion('## 1.0\r\n\r\n- a\r\n- b\r\n'), { '1.0': '- a\n- b' });
+});
