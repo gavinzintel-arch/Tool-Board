@@ -5,7 +5,7 @@ const { load } = require('../helpers/load');
 const { plain } = require('../helpers/fixtures');
 
 function setup(prefs = {}) {
-  const r = load({ names: ['S', 'BASE_PRESETS', 'presets', 'calFactor', 'applyPreset', 'renderPresets'] });
+  const r = load({ names: ['S', 'BASE_PRESETS', 'presets', 'calFactor', 'applyPreset', 'renderPresets', 'setCal'] });
   Object.assign(r.api.S.prefs, prefs);
   return r;
 }
@@ -41,4 +41,30 @@ test('calFactor is 1 unless that preset was calibrated', () => {
   assert.equal(api.calFactor(), 1);
   dom.el('#preset').value = 'a4';
   assert.equal(api.calFactor(), 1.02);
+});
+
+test('a scale correction applies only at the background size it was made at, and follows that size into a new preset', () => {
+  const { api, dom } = setup(), el = dom.el, size = (w, h) => { el('#bgw').value = w; el('#bgh').value = h; };
+  // calibrated on a custom 200 × 300 background, turned either way; another custom size isn't corrected with it
+  el('#preset').value = 'custom'; size(200, 300);
+  api.setCal('custom', 1.03, [200, 300]);
+  assert.equal(api.calFactor(), 1.03);
+  size(300, 200); assert.equal(api.calFactor(), 1.03);
+  size(400, 400); assert.equal(api.calFactor(), 1);
+  size(200, 300); el('#savepreset').onclick();
+  const id = api.S.prefs.userPresets[0].id;
+  el('#preset').value = id; size(200, 300);
+  assert.equal(api.calFactor(), 1.03, 'saving as a preset keeps the correction');
+});
+
+test('saving a newly measured size over a calibrated preset drops the old correction, also one from an older version', () => {
+  const { api, dom } = setup({ cal: { panel: 1.02 } }), el = dom.el;// 550 mm corrected to 561
+  el('#preset').value = 'panel'; api.applyPreset(false);
+  assert.equal(api.calFactor(), 1.02);
+  el('#bgw').value = 561; el('#bgh').value = 561;
+  assert.equal(api.calFactor(), 1);
+  el('#savepreset').onclick();
+  el('#preset').value = 'panel'; api.applyPreset(false);
+  assert.equal(el('#bgw').value, 561);
+  assert.equal(api.calFactor(), 1, 'not 561 × 1.02');
 });
